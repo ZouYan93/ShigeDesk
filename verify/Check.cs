@@ -12,6 +12,83 @@ using System.Text;
 using System.Runtime.InteropServices;
 namespace Shige {
 internal sealed partial class Tile {
+    internal void TestMonth(){
+        const string leap="2024-02-29";
+        var a=new Entry{Body="借书\n下午三点",Day=leap,Task=true,Created=2};
+        var b=new Entry{Body="花开了",Day=leap,Task=false,Created=1};
+        var c=new Entry{Body="复习",Day=leap,Task=true,Done=true,Created=3};
+        var other=new Entry{Body="三月分享会",Day="2024-03-01",Task=true};
+        Z.W=584;Z.H=898;Apply();
+        App.Model.Entries.Clear();
+        foreach(var item in new[]{a,b,c,other})App.Model.Put(item);
+        App.Save();
+        using(var bitmap=new Bitmap(Width,Height))
+        using(var g=Graphics.FromImage(bitmap)){
+            PickDate(leap);
+            Render(g);
+            Check.Yes("journal has a single search control",hits.Count(h=>h.Key.StartsWith("search"))==1);
+            Check.Yes("view choices are distinct",hits.Count(h=>h.Key.StartsWith("view-"))==2 &&
+                !hits.First(h=>h.Key=="view-month").Bounds.IntersectsWith(hits.First(h=>h.Key=="view-list").Bounds));
+            Act("view-month");
+            Render(g);
+            Check.Yes("month switch follows date and clears list day filter",Z.MonthView && CreationDay==leap && onlyDay=="");
+            Check.Yes("view preference saved",App.Data.Load(App.Work).Zones.Single(z=>z.Id==Z.Id).MonthView);
+            var cells=hits.Where(h=>h.Key.StartsWith("cell:")).ToList();
+            Check.Yes("Monday through Sunday calendar with leap day",cells.Count==35 &&
+                cells[0].Key=="cell:2024-01-29" && cells[31].Key=="cell:"+leap &&
+                cells[0].Bounds.Left==cells[7].Bounds.Left && cells.Select(h=>h.Bounds.Left).Distinct().Count()==7);
+            Check.Yes("daily titles and priority",days[leap].SequenceEqual(new[]{a,b,c}) &&
+                cells[31].Info.Contains("借书") && cells[31].Info.Contains("花开了") && !cells[31].Info.Contains("下午"));
+            var text=Workspace.Markdown(ExportList());
+            Check.Yes("month export scope and formatting",ExportList().Count==3 && text.Contains("- [ ] 借书") &&
+                text.Contains("- [x] 复习") && !text.Contains(other.Body));
+            var box=hits.Single(h=>h.Key=="month-tick:"+a.Id).Bounds;
+            var click=KeyAt(new Point(box.Left+7,box.Top+7));
+            Act(click);Render(g);
+            Check.Yes("grid check changes only one task",a.Done && c.Done && !b.Done && !other.Done &&
+                App.Data.Load(App.Work).Entries.First(e=>e.Id==a.Id).Done);
+            Act("filter1");Render(g);
+            Check.Yes("completed tasks leave the pending filter",ExportList().Count==0);
+            Act("filter3");Render(g);
+            Check.Yes("month completed filter",ExportList().Count==2);
+            Act("filter2");Render(g);
+            Check.Yes("month journal filter",ExportList().Single()==b);
+            Act("filter0");Search="借书";Render(g);
+            Check.Yes("month search and export agree",ExportList().Single()==a && days[leap].Single()==a);
+            Act("clear");
+            Act("cell:2024-03-01");Render(g);
+            Check.Yes("neighboring date changes month and agenda",CreationDay==other.Day && ExportList().Single()==other &&
+                hits.Any(h=>h.Key=="edit:"+other.Id));
+            Act("month-back");Render(g);
+            Check.Yes("go back one month",CreationDay=="2024-02-01" && ExportList().Count==3);
+            PickDate("2024-12-31");Act("month-forward");
+            Check.Yes("new year navigation",CreationDay=="2025-01-31");
+            MonthKey(Keys.PageDown);
+            Check.Yes("clamp month end",CreationDay=="2025-02-28");
+            MonthKey(Keys.Right);
+            Check.Yes("move across month boundary",CreationDay=="2025-03-01");
+            PickDate("2026-08-20");Render(g);
+            cells=hits.Where(h=>h.Key.StartsWith("cell:")).ToList();
+            Check.Yes("six weeks for August 2026",cells.Count==42 && cells[35].Key=="cell:2026-08-31" && cells[41].Key=="cell:2026-09-06");
+            Act("month-now");Render(g);
+            Check.Yes("today shortcut",focusDay==DateTime.Today && scroll==0);
+            Z.W=318;Z.H=335;Apply();
+            PickDate(leap);Render(g);
+            var small=hits.Single(h=>h.Key=="search").Bounds;
+            using(var bar=new SearchWindow(this,PopupStyle.LogicalBounds(small))){
+                Check.Yes("small search stays inside its field",bar.Width<=Ui.P(small.Width) &&
+                    !small.IntersectsWith(hits.First(h=>h.Key=="note").Bounds));
+            }
+            Check.Yes("agenda scroll keeps navigation and header separate",
+                scroll>0 && hits.Any(h=>h.Key=="month-forward" && h.Bounds.Bottom<=YBody) &&
+                hits.Where(h=>h.Key.StartsWith("cell:") || h.Key.StartsWith("edit:")).All(h=>h.Bounds.Top>=YBody));
+            ScrollBy(-10000);Render(g);
+            Check.Yes("narrow month scroll returns to first week",scroll==0 && hits.Any(h=>h.Key=="cell:2024-02-01"));
+            Act("view-list");Render(g);
+            Check.Yes("return to all dates in list",!Z.MonthView && ExportList().Count==4 &&
+                !App.Data.Load(App.Work).Zones.Single(z=>z.Id==Z.Id).MonthView);
+        }
+    }
     internal void Rubber(){
         using(var b=new Bitmap(Width,Height))using(var g=Graphics.FromImage(b)){
             Render(g);
@@ -210,6 +287,7 @@ internal static class Check {
                 var journal=app.Build(w.Zones.Single(z=>z.Kind=="journal"));
                 t.TestSelectionAndClose(folder,journal);
                 CalendarChecks(t);
+                journal.TestMonth();
             }
             Console.WriteLine("Total "+n);return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}

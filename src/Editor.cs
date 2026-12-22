@@ -14,7 +14,7 @@ namespace Shige
         internal bool IsTask;
         internal DateTime Day { get; private set; }
 
-        private readonly InkButton task,note,date,save,today,tomorrow;
+        private readonly InkButton task,note,date,save;
         private readonly string heading;
         private readonly Rectangle paper;
         private bool emptyError;
@@ -48,8 +48,8 @@ namespace Shige
                 task=ButtonAt("待办","\ue73a",22,60,81,36,delegate{Choose(true);});
                 note=ButtonAt("日记","\ue70b",108,60,81,36,delegate{Choose(false);});
                 date=ButtonAt("日期","\ue787",202,60,170,36,OpenDate);
-                today=ButtonAt("今天","",380,60,52,36,delegate{SetDay(DateTime.Today);});
-                tomorrow=ButtonAt("明天","",438,60,52,36,delegate{SetDay(DateTime.Today.AddDays(1));});
+                ButtonAt("今天","",380,60,52,36,delegate{SetDay(DateTime.Today);});
+                ButtonAt("明天","",438,60,52,36,delegate{SetDay(DateTime.Today.AddDays(1));});
                 SetDay(record.Date());
             }
             paper=record==null?new Rectangle(22,60,W-44,48):new Rectangle(22,114,W-44,H-198);
@@ -91,10 +91,8 @@ namespace Shige
             Day=value.Date;
             date.Text=FriendlyDate(Day);
             date.AccessibleName="日期 "+date.Text;
-            today.Picked=Day==DateTime.Today;
-            tomorrow.Picked=Day==DateTime.Today.AddDays(1);
-            date.Picked=!today.Picked && !tomorrow.Picked;
-            date.Invalidate();today.Invalidate();tomorrow.Invalidate();
+            // The short date actions are commands, not additional selections.
+            date.Invalidate();
             if(Body!=null)Body.Focus();
         }
         private void OpenDate()

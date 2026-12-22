@@ -34,7 +34,8 @@ namespace Shige
             BackColor=Ui.C(0x1C3540);
             ForeColor=Color.White;
             ClientSize=Ui.Size(w,h);
-            Opacity=.965;
+            // Text-bearing popups must mask the desktop beneath their native controls.
+            Opacity=1.0;
             using (var path=Ui.Rounded(ClientRectangle,18)) Region=new Region(path);
         }
 
@@ -48,9 +49,13 @@ namespace Shige
             var g=e.Graphics;
             g.SmoothingMode=SmoothingMode.AntiAlias;
             g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
-            using(var brush=new LinearGradientBrush(ClientRectangle,Ui.C(0x264956),Ui.C(0x12232E),65f))
-                g.FillRectangle(brush,ClientRectangle);
+            PaintSurface(g,ClientRectangle,ClientRectangle);
             Ui.Border(g,Color.FromArgb(115,166,217,216),0,0,W-1,H-1,18);
+        }
+        internal static void PaintSurface(Graphics g, Rectangle surface, Rectangle area)
+        {
+            using(var brush=new LinearGradientBrush(surface,Ui.C(0x264956),Ui.C(0x12232E),65f))
+                g.FillRectangle(brush,area);
         }
         internal static Rectangle LogicalBounds(Rectangle r)
         {
@@ -69,6 +74,7 @@ namespace Shige
     {
         internal bool Filled, Picked, Flat;
         internal string Glyph;
+        internal Color BaseFill=Color.Empty;
         private bool over;
         internal InkButton(string text,string glyph,Rectangle bounds,Action choose)
         {
@@ -76,10 +82,10 @@ namespace Shige
             AccessibleName=text;
             Font=Ui.F(13,true);
             Bounds=PopupStyle.LogicalBounds(bounds);
-            SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|
-                ControlStyles.AllPaintingInWmPaint|ControlStyles.SupportsTransparentBackColor,true);
-            BackColor=Color.Transparent;
             FlatStyle=FlatStyle.Flat;
+            BackColor=PopupStyle.Well;
+            SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|
+                ControlStyles.AllPaintingInWmPaint|ControlStyles.Opaque,true);
             FlatAppearance.BorderSize=0;
             Cursor=Cursors.Hand;
             Click+=delegate {choose();};
@@ -89,6 +95,15 @@ namespace Shige
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g=e.Graphics;int w=Ui.D(Width),h=Ui.D(Height);
+            // ButtonBase may skip background painting. Cover all reused buffer pixels,
+            // including the corners, before drawing translucent hover and focus states.
+            g.Clear(BaseFill.IsEmpty?BackColor:BaseFill);
+            var popup=Parent as PopupStyle;
+            if(BaseFill.IsEmpty && popup!=null) {
+                var surface=popup.ClientRectangle;
+                surface.Offset(-Left,-Top);
+                PopupStyle.PaintSurface(g,surface,ClientRectangle);
+            }
             g.SmoothingMode=SmoothingMode.AntiAlias;
             g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
             var fg=Filled?PopupStyle.PenInk:(Picked?PopupStyle.Mint:Ui.white);

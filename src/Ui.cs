@@ -199,10 +199,16 @@ namespace Shige
             return contextMenuStrip;
         }
 
+        private static int menus;
+        internal static bool MenuVisible { get { return menus>0; } }
+
         public static void Popup(ContextMenuStrip menu, Point point)
         {
+            DeskMenu.Theme(menu);
+            menu.Opened+=delegate{menus++;};
             menu.Closed += delegate
             {
+                menus=Math.Max(0,menus-1);
                 if (!menu.IsDisposed)
                 {
                     menu.BeginInvoke((Action)delegate

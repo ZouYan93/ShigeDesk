@@ -211,7 +211,7 @@ namespace Shige
                         }
                         return 94;
                     }
-                    return 143;
+                    return Z.MonthView ? 215 : 143;
                 }
                 return 4;
             }
@@ -316,12 +316,12 @@ namespace Shige
             }
         }
 
-        private void ExportChoices(ContextMenuStrip m)
+        private void ExportChoices(ToolStripDropDown m)
         {
-            Ui.Option(m, "导出当前筛选  ·  " + CurrentEntries().Count + " 条", delegate
+            Ui.Option(m, (Z.MonthView?"导出当月筛选  ·  ":"导出当前筛选  ·  ") + ExportList().Count + " 条", delegate
             {
                 Export(false);
-            }).Enabled = CurrentEntries().Count > 0;
+            }).Enabled = ExportList().Count > 0;
             Ui.Option(m, "导出全部记录  ·  " + App.Model.Entries.Count + " 条", delegate
             {
                 Export(true);
@@ -330,6 +330,7 @@ namespace Shige
 
         private void Act(string key)
         {
+            if(MonthAction(key))return;
             switch (key)
             {
             case "home-task":
@@ -345,6 +346,7 @@ namespace Shige
                 PickDate("");return;
             case "pending":
                 if(App.Journal.Z.Hidden)App.ReopenPanel(App.Journal);
+                if(App.Journal.Z.MonthView)App.Journal.SwitchView(false);
                 App.Journal.ResetFilters();
                 App.Journal.filter = 1;
                 App.Journal.Z.Fold = false;
@@ -373,6 +375,7 @@ namespace Shige
             case "refresh":
                 FineRefresh();
                 return;
+            case "search-open":
             case "search":
                 FindText();
                 return;
@@ -441,7 +444,21 @@ namespace Shige
             }
         }
 
+        private void ClearTip()
+        {
+            tip="";
+            tips.Hide(this);
+            tips.SetToolTip(this,"");
+        }
+
         private void Context(string key)
+        {
+            ClearTip();
+            var menu=BuildMenu(key);
+            if(menu!=null)Ui.Popup(menu,Cursor.Position);
+        }
+
+        internal ContextMenuStrip BuildMenu(string key)
         {
             ContextMenuStrip contextMenuStrip = Ui.Menu();
             if (key.StartsWith("f:"))
@@ -503,7 +520,7 @@ namespace Shige
                 if (e == null)
                 {
                     contextMenuStrip.Dispose();
-                    return;
+                    return null;
                 }
                 Ui.Option(contextMenuStrip, "编辑记录", delegate
                 {
@@ -532,6 +549,7 @@ namespace Shige
                     e.Day = Entry.Key(DateTime.Today.AddDays(1.0));
                     App.Save();
                     ResetFilters();
+                    if(Z.MonthView)GoToDay(e.Date(),true);
                 });
                 contextMenuStrip.Items.Add(new ToolStripSeparator());
                 Ui.Option(contextMenuStrip, "移到回收站", delegate
@@ -545,6 +563,7 @@ namespace Shige
             {
                 if (Journal)
                 {
+                    Ui.Option(contextMenuStrip,Z.MonthView?"切换到列表":"切换到月历",delegate{SwitchView(!Z.MonthView);});
                     Ui.Option(contextMenuStrip, "添加待办", delegate
                     {
                         NewEntry(true);
@@ -553,8 +572,11 @@ namespace Shige
                     {
                         NewEntry(false);
                     });
-                    Ui.Option(contextMenuStrip, "清除筛选", ResetFilters);
-                    ExportChoices(contextMenuStrip);
+                    contextMenuStrip.Items.Add(new ToolStripSeparator());
+                    Ui.Option(contextMenuStrip, "清除筛选", ResetFilters).Enabled=filter!=0 || onlyDay!="" || Search!="";
+                    var export=new ToolStripMenuItem("导出 Markdown");
+                    contextMenuStrip.Items.Add(export);
+                    ExportChoices(export.DropDown);
                     Ui.Option(contextMenuStrip, "恢复上一条删除的记录", delegate
                     {
                         App.Model.Undo();
@@ -578,6 +600,7 @@ namespace Shige
                 {
                     Ui.Option(contextMenuStrip, "添加文件或快捷方式", FilesDialog);
                     Ui.Option(contextMenuStrip, "添加文件夹图标", AddFolder);
+                    contextMenuStrip.Items.Add(new ToolStripSeparator());
                     Ui.Option(contextMenuStrip, "刷新    F5", FineRefresh);
                     Ui.Option(contextMenuStrip, "按名称排列", delegate
                     {
@@ -588,15 +611,18 @@ namespace Shige
                 }
                 Ui.Option(contextMenuStrip, "搜索    Ctrl + F", FindText);
                 contextMenuStrip.Items.Add(new ToolStripSeparator());
-                Ui.Option(contextMenuStrip, "新建分区", delegate
+                var layout=new ToolStripMenuItem("面板与布局");
+                contextMenuStrip.Items.Add(layout);
+                Ui.Option(layout.DropDown, "新建分区", delegate
                 {
                     App.AddZone(false, null);
                 });
-                Ui.Option(contextMenuStrip, "映射文件夹", delegate
+                Ui.Option(layout.DropDown, "映射文件夹", delegate
                 {
                     App.AddZone(true, null);
                 });
-                Ui.Option(contextMenuStrip, "重命名", Rename);
+                layout.DropDownItems.Add(new ToolStripSeparator());
+                Ui.Option(layout.DropDown, "重命名", Rename);
                 ToolStripMenuItem toolStripMenuItem2 = new ToolStripMenuItem("分区色彩");
                 contextMenuStrip.Items.Add(toolStripMenuItem2);
                 string[] array3 = new string[5] { "薄荷", "琥珀", "天蓝", "珊瑚", "丁香" };
@@ -608,16 +634,17 @@ namespace Shige
                         Z.Accent = v;
                         App.Save();
                         Invalidate();
-                    });
+                    }).Tag=Ui.hues[v];
                 }
-                Ui.Option(contextMenuStrip, Z.Locked ? "解锁布局" : "锁定布局", delegate
+                Ui.Option(layout.DropDown, Z.Locked ? "解锁布局" : "锁定布局", delegate
                 {
                     Act("lock");
                 });
-                Ui.Option(contextMenuStrip, Z.Fold ? "展开" : "折叠", Flip);
+                Ui.Option(layout.DropDown, Z.Fold ? "展开" : "折叠", Flip);
                 if (!Journal && !Loose)
                 {
-                    Ui.Option(contextMenuStrip, "移除此分区", delegate
+                    layout.DropDownItems.Add(new ToolStripSeparator());
+                    Ui.Option(layout.DropDown, "移除此分区", delegate
                     {
                         App.Remove(this);
                     });
@@ -629,7 +656,7 @@ namespace Shige
                     App.ShowMenu();
                 });
             }
-            Ui.Popup(contextMenuStrip, Cursor.Position);
+            return contextMenuStrip;
         }
 
         internal void StopWatchingDesktop()
@@ -710,6 +737,7 @@ namespace Shige
 
         internal void ShowFrame()
         {
+            if (App!=null && App.DeferFrames) return;
             if (!base.IsDisposed && base.IsHandleCreated && App != null && Z != null)
             {
                 surface.Paint(this);frameReady=true;
@@ -838,12 +866,13 @@ namespace Shige
                 hover=="date"?Ui.hover:Color.FromArgb(48,9,22,31),dx,99,dw,32,11);
             if(hasDate)Ui.Border(g,Color.FromArgb(118,157,247,222),dx,99,dw,32,11);
             Ui.Sym(g,"\ue787",dx+6,99,19,32,14,hasDate?Hue:Ui.lite);
-            Ui.T(g,hasDate?onlyDay.Substring(5).Replace('-','/'):"日期",dx+28,99,dw-48,32,12,hasDate?Hue:Ui.white,true,1);
-            Add("date",dx,99,dw-(hasDate?22:0),32,hasDate?onlyDay:"筛选日期");
+            Ui.T(g,hasDate?onlyDay.Substring(5).Replace('-','/'):Z.MonthView?"跳转":"日期",dx+28,99,dw-48,32,12,hasDate?Hue:Ui.white,true,1);
+            Add("date",dx,99,dw-(hasDate?22:0),32,hasDate?onlyDay:Z.MonthView?"跳转到日期":"筛选日期");
             Ui.Sym(g,hasDate?"\ue711":"\ue70d",dx+dw-23,99,18,32,10,hover=="undate"?Ui.white:Ui.lite);
             if(hasDate)Add("undate",dx+dw-23,99,23,32,"清除日期筛选");
             Ui.Fill(g,Ui.line,17,140,W-34,1);
             List<Entry> list = CurrentEntries();
+            if(Z.MonthView){DrawMonth(g,list);return;}
             if (list.Count == 0)
             {
                 ScrollRange(0);
@@ -993,16 +1022,23 @@ namespace Shige
 
         private void DateMenu()
         {
+            ClearTip();
             var button=hits.FirstOrDefault(h=>h.Key=="date");
             if(button==null) return;
             var bounds=RectangleToScreen(PopupStyle.LogicalBounds(button.Bounds));
-            CalendarFlyout.Toggle(this,bounds,onlyDay,true,App.Model.Entries.Select(e=>e.Day),
+            CalendarFlyout.Toggle(this,bounds,Z.MonthView?Entry.Key(focusDay):onlyDay,!Z.MonthView,App.Model.Entries.Select(e=>e.Day),
                 PickDate,delegate{ if(!IsDisposed){App.TrackSelection(); Invalidate();} });
             App.TrackSelection();
         }
 
         internal void PickDate(string date)
         {
+            if(Z.MonthView){
+                DateTime day;
+                if(DateTime.TryParseExact(date,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None,out day)) GoToDay(day,true);
+                return;
+            }
             onlyDay = date;
             ResetScroll();
         }
@@ -1018,7 +1054,7 @@ namespace Shige
 
         internal void NewEntry(bool task)
         {
-            NewEntry(task, (onlyDay == "") ? Entry.Today() : onlyDay);
+            NewEntry(task,CreationDay);
         }
 
         internal void NewEntry(bool task, string day)
@@ -1044,7 +1080,11 @@ namespace Shige
             App.Model.Put(copy);
             Z.Fold = false;
             App.Save();
-            if (adding)
+            if(Z.MonthView){
+                if(adding)ResetFilters();
+                GoToDay(copy.Date(),true);
+            }
+            else if (adding)
             {
                 ResetFilters();
                 onlyDay = (App.Model.Entries.Any((Entry entry) => string.CompareOrdinal(entry.Day, copy.Day) > 0) ? copy.Day : "");
@@ -1059,7 +1099,7 @@ namespace Shige
 
         internal void Export(bool everything)
         {
-            List<Entry> list = (everything ? App.Model.Find("", 0, "") : CurrentEntries());
+            List<Entry> list = (everything ? App.Model.Find("", 0, "") : ExportList());
             if (list.Count == 0)
             {
                 Ui.Warn("当前范围里还没有记录。");
@@ -1068,7 +1108,7 @@ namespace Shige
             SaveFileDialog saveFileDialog = new SaveFileDialog();
             saveFileDialog.Title = "导出日记与待办";
             saveFileDialog.Filter = "Markdown 文档 (*.md)|*.md";
-            saveFileDialog.FileName = "拾格-" + ((onlyDay != "" && !everything) ? onlyDay : Entry.Today()) + ".md";
+            saveFileDialog.FileName = "拾格-" + (Z.MonthView && !everything ? Entry.Key(focusDay).Substring(0,7) : (onlyDay != "" && !everything) ? onlyDay : Entry.Today()) + ".md";
             saveFileDialog.OverwritePrompt = true;
             saveFileDialog.AddExtension = true;
             using (SaveFileDialog saveFileDialog2 = saveFileDialog)
@@ -1135,7 +1175,7 @@ namespace Shige
             if (W >= 270 && !Journal)
             {
                 num -= 32;
-                Glyph(g, "search", "\ue721", num, 9, "搜索本区   Ctrl + F");
+                Glyph(g, "search-open", "\ue721", num, 9, "搜索本区   Ctrl + F");
             }
             if (W >= 312 && (!Journal || W >= 366))
             {
@@ -1144,8 +1184,7 @@ namespace Shige
             }
             if (Journal)
             {
-                num -= 32;
-                Glyph(g, "search", "\ue721", num, 9, "搜索日记与待办");
+                num=ViewToggle(g,num);
             }
             if (hover == "fold")
             {
@@ -1169,7 +1208,7 @@ namespace Shige
             Add("fold", 8, 7, 34, 34, Z.Fold ? "展开" : "折叠");
             int num2 = num - 49;
             int num3 = Ui.D(TextRenderer.MeasureText(g, Z.Title, Ui.F(15, true), Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width);
-            Ui.T(g, Z.Title, 46, 0, num2, 48, 15, Ui.white, true);
+            Ui.T(g, Z.Title, 46, 0, num2, 48, Journal && num2<num3?13:15, Ui.white, true);
             if (num2 > num3 + 52 && !Home)
             {
                 string text = (Journal ? App.Model.Entries.Count.ToString() : (Mapping ? (listing.Paths.Count + (listing.Truncated ? "+" : "")) : Z.Files.Count.ToString()));
@@ -1499,7 +1538,7 @@ namespace Shige
 
         public void Start()
         {
-            if (Journal && App.Model.Chronological)
+            if (Journal && !Z.MonthView && App.Model.Chronological)
             {
                 scroll = int.MaxValue;
             }
@@ -1658,6 +1697,7 @@ namespace Shige
 
         private void FindText()
         {
+            ClearTip();
             Z.Fold = false;
             queryOpen = true;
             Apply();
@@ -1671,13 +1711,15 @@ namespace Shige
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
-            ScrollBy(-Math.Sign(e.Delta) * (Journal ? 105 : 92));
+            if(Journal && Z.MonthView && (ModifierKeys&Keys.Control)!=0) StepMonth(-Math.Sign(e.Delta));
+            else ScrollBy(-Math.Sign(e.Delta) * (Journal ? 105 : 92));
             base.OnMouseWheel(e);
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            ClearTip();
             BeginPointer(Logical(e.Location),e.Button,(ModifierKeys & Keys.Control)!=0);
             if (e.Button == MouseButtons.Left)
             {
@@ -1746,7 +1788,7 @@ namespace Shige
                 hover = text2;
                 Cursor = ((text2 == "resize") ? Cursors.SizeNWSE : ((text2 == "drag" && !Z.Locked) ? Cursors.SizeAll : ((text2 == "" || text2 == "drag" || text2.StartsWith("f:")) ? Cursors.Default : Cursors.Hand)));
                 string text3 = ((hit == null) ? "" : hit.Info);
-                if (text3 != tip)
+                if (text3 != tip && !Ui.MenuVisible)
                 {
                     tip = text3;
                     tips.SetToolTip(this, tip);
@@ -1758,6 +1800,7 @@ namespace Shige
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
+            ClearTip();
             hover = "";
             Invalidate();
         }
@@ -1792,6 +1835,7 @@ namespace Shige
                 else if (e.Button == MouseButtons.Left && text == pressed)
                 {
                     pressed = "";
+                    if(Journal && Z.MonthView)lastCell=text.StartsWith("cell:")?text:"";
                     Act(text);
                 }
             }
@@ -1803,6 +1847,11 @@ namespace Shige
             if (e.Button == MouseButtons.Left)
             {
                 string text = KeyAt(Logical(e.Location));
+                if(Journal && Z.MonthView && lastCell!=""){
+                    // Revealing the agenda can move another date beneath the pointer.
+                    string day=lastCell.Substring(5);
+                    lastCell=pressed="";NewEntry(true,day);return;
+                }
                 if (text.StartsWith("f:"))
                 {
                     Shell.Open(text.Substring(2));
@@ -1817,6 +1866,7 @@ namespace Shige
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if(MonthKey(keyData))return true;
             if(!Journal&&!query.Focused&&FileKeys(keyData))return true;
             if(keyData==(Keys.Alt|Keys.F4) && !Loose){App.ClosePanel(this);return true;}
             if (keyData == (Keys.F | Keys.Control))

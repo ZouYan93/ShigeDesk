@@ -27,6 +27,7 @@ namespace Shige
         public int H { get; set; }
 
         public bool Hidden { get; set; }
+        public bool MonthView { get; set; }
 
         // Optional display order. The rest retain their normal folder sorting.
         public string[] PreferredOrder { get; set; }

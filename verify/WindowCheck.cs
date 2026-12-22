@@ -31,10 +31,68 @@ internal static class ClickTest {
         SendMessage(c.Handle,0x202,IntPtr.Zero,lp);
         Pump();
     }
+
+    // Model the reusable WinForms back buffer containing pixels from a previous control.
+    sealed class PaintHost:Control {
+        internal Bitmap PaintOver(Control c,Color previous){
+            var bitmap=new Bitmap(c.Width,c.Height);
+            using(var graphics=Graphics.FromImage(bitmap)){
+                graphics.Clear(previous);
+                using(var e=new PaintEventArgs(graphics,c.ClientRectangle))
+                    InvokePaint(c,e);
+            }
+            return bitmap;
+        }
+    }
+    static bool OwnPixels(Control button) {
+        using(var host=new PaintHost())
+        using(var a=host.PaintOver(button,Color.Magenta))
+        using(var b=host.PaintOver(button,Color.Cyan)){
+            for(int x=0;x<a.Width;x+=2)
+            for(int y=0;y<a.Height;y+=2)
+                if(a.GetPixel(x,y)!=b.GetPixel(x,y))return false;
+        }
+        return true;
+    }
+    static void ButtonTests(){
+        foreach(float dpi in new[]{1f,1.25f,1.5f,2f}){
+            Ui.Scale=dpi;
+            using(var f=new Editor("随手记","",new Entry{Task=true})){
+                var controls=f.Controls.OfType<InkButton>().ToList();
+                Test("independent editor button buffers "+dpi, controls.Count>=8 &&
+                    controls.All(b=>OwnPixels(b)));
+                f.Choose(false);
+                f.SetDay(DateTime.Today.AddDays(1));
+                Test("repaint after switching "+dpi,controls.All(b=>OwnPixels(b)) &&
+                    controls.Single(b=>b.Picked).Text=="日记");
+            }
+            using(var app=new DeskApp(true,System.IO.Path.GetTempPath(),new Size(1400,900),new Workspace())){
+                var zone=app.Model.Add("日记与待办","journal",0);
+                zone.W=584;
+                var tile=app.Build(zone);
+                using(var menu=tile.BuildMenu("")){
+                    DeskMenu.Theme(menu);
+                    var rows=menu.Items.OfType<ToolStripMenuItem>().ToList();
+                    var colors=rows.Single(i=>i.Text=="分区色彩").DropDown;
+                    Test("menu hit area and submenu style "+dpi,rows.Count>5 &&
+                        rows.All(i=>i.Width==menu.MinimumSize.Width && i.Height>=Ui.P(32)) &&
+                        !menu.ShowItemToolTips && rows.Where(i=>i.HasDropDownItems).All(i=>!i.DropDown.ShowItemToolTips) &&
+                        colors.Renderer==menu.Renderer && colors.Items.Count==5 &&
+                        colors.Items.OfType<ToolStripItem>().All(i=>i.Tag is Color));
+                }
+                var anchor=Ui.R(300,94,355,33);
+                using(var bar=new SearchWindow(tile,anchor)){
+                    Test("independent search close buffer "+dpi,OwnPixels(bar.Controls.OfType<InkButton>().Single()));
+                }
+            }
+        }
+        Ui.Scale=2;
+    }
     [STAThread]static int Main(){
         Application.EnableVisualStyles();Ui.Scale=2;
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         try {
+            ButtonTests();
             using(var bridge=new Bridge()) Test("temporary outside-click registration",bridge.ConfirmMouse());
             var e=new Entry{Task=true,Body="saved"};
             using(var edit=new Editor("随手记",e.Body,e)){

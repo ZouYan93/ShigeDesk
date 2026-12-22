@@ -195,7 +195,7 @@ namespace Shige
             string[] labels=filter?new[]{"全部日期","今天","明天"}:new[]{"今天","明天"};
             for(int i=0;i<labels.Length;i++){
                 int id=i+2;var r=Box(id);
-                bool chosen=selected==(filter && id==2?"":Entry.Key(DateTime.Today.AddDays(id-(filter?3:2))));
+                bool chosen=filter && id==2 && selected=="";
                 Ui.Fill(g,hover==id?Ui.hover:chosen?Color.FromArgb(45,106,243,209):Color.FromArgb(20,255,255,255),r.X,r.Y,r.Width,r.Height,10);
                 Ui.T(g,labels[i],r.X,r.Y,r.Width,r.Height,13,chosen?Mint:Ui.white,true,1);
             }

@@ -12,15 +12,15 @@ namespace Shige
         private readonly TextBox input;
         private bool closing;
 
-        internal SearchWindow(Tile parent,Rectangle anchor) : base(Math.Max(278,Math.Min(490,parent.W-30)),60)
+        internal SearchWindow(Tile parent,Rectangle anchor) : base(Math.Max(118,Math.Min(680,Ui.D(anchor.Width))),48)
         {
             Text=parent.Journal?"搜索日记和待办":"搜索分区";
             var work=Screen.FromRectangle(anchor).WorkingArea;
             Location=new Point(Math.Max(work.Left,Math.Min(work.Right-Width,anchor.Right-Width)),
-                Math.Max(work.Top,Math.Min(work.Bottom-Height,anchor.Top-Ui.P(12))));
+                Math.Max(work.Top,Math.Min(work.Bottom-Height,anchor.Top-Ui.P(7))));
             input=new TextBox {
                 AccessibleName=Text,Text=parent.Search,MaxLength=250,BorderStyle=BorderStyle.None,
-                Font=Ui.F(15),ForeColor=Ui.white,BackColor=Well,Bounds=Ui.R(46,18,W-103,27)
+                Font=Ui.F(15),ForeColor=Ui.white,BackColor=Well,Bounds=Ui.R(39,12,W-85,26)
             };
             input.TextChanged+=delegate{if(!parent.IsDisposed)parent.Search=input.Text;};
             input.KeyDown+=delegate(object sender,KeyEventArgs key) {
@@ -31,8 +31,8 @@ namespace Shige
                 }
             };
             Controls.Add(input);
-            var clear=new InkButton("","\ue711",new Rectangle(W-45,13,32,33),delegate{input.Clear();Close();});
-            clear.Flat=true;clear.AccessibleName="清除搜索并关闭";Controls.Add(clear);
+            var clear=new InkButton("","\ue711",new Rectangle(W-39,8,31,32),delegate{input.Clear();Close();});
+            clear.Flat=true;clear.BaseFill=Well;clear.AccessibleName="清除搜索并关闭";Controls.Add(clear);
             Shown+=delegate{input.Focus();input.SelectAll();};
             FormClosing+=delegate{closing=true;};
             Deactivate+=delegate{if(!closing && Visible && !IsDisposed)Close();};
@@ -40,8 +40,8 @@ namespace Shige
         protected override void OnPaint(PaintEventArgs e)
         {
             var g=e.Graphics;
-            Ui.Fill(g,Well,8,8,W-16,44,12);
-            Ui.Sym(g,"\ue721",14,9,30,42,15,Mint);
+            Ui.Fill(g,Well,4,4,W-8,40,14);
+            Ui.Sym(g,"\ue721",8,4,30,40,14,Mint);
         }
     }
 }
