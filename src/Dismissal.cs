@@ -47,26 +47,99 @@ namespace Shige
             if (GetRawInputData(raw,0x10000003,out packet,ref size,24)!=48 ||
                 packet.Type!=0 || (packet.Buttons & 0x155)==0) return;
             int at=GetMessagePos();
+            RoutePress(WindowFromPoint(new Point((short)at,(short)(at>>16))));
+        }
+        internal void RoutePress(IntPtr target)
+        {
             uint process;
-            GetWindowThreadProcessId(WindowFromPoint(new Point((short)at,(short)(at>>16))),out process);
-            if (process!=GetCurrentProcessId()) Outside();
+            GetWindowThreadProcessId(target,out process);
+            // All levels of the app's own menus belong to this process.
+            if(process!=GetCurrentProcessId() && Outside!=null)Outside();
         }
     }
 
     internal sealed partial class DeskApp
     {
+        private ContextMenuStrip openMenu;
+        private string dismissedButton;
+        private int dismissedAt;
+        internal bool ConsumeMenuDismissal(string button)
+        {
+            bool recent=dismissedButton==button && unchecked((uint)(Environment.TickCount-dismissedAt))<400;
+            dismissedButton=null;
+            return recent;
+        }
+        internal bool MenuVisible { get { return openMenu!=null && !openMenu.IsDisposed && openMenu.Visible; } }
+
+        internal void Popup(ContextMenuStrip menu,Point location,string button=null)
+        {
+            DismissMenu();
+            CalendarFlyout.Dismiss();
+            foreach(var t in Tiles)if(!t.IsDisposed && t.EditingSearch)t.HideSearch();
+            DeskMenu.Theme(menu);
+            menu.AutoClose=true;
+            openMenu=menu;
+            dismissedButton=null;
+            menu.Opened+=delegate { TrackSelection(); };
+            menu.Closed+=delegate(object sender,ToolStripDropDownClosedEventArgs e) {
+                if(openMenu==menu){
+                    openMenu=null;
+                    if(e.CloseReason==ToolStripDropDownCloseReason.AppClicked && button!=null){
+                        dismissedButton=button;
+                        dismissedAt=Environment.TickCount;
+                    }
+                }
+                TrackSelection();
+                // A clicked command can still be running, or can open a different menu.
+                if(!Exiting && !listener.IsDisposed)
+                    listener.BeginInvoke((Action)delegate{if(!menu.IsDisposed)menu.Dispose();});
+                else menu.Dispose();
+            };
+            try { menu.Show(location); }
+            finally {
+                if(!menu.Visible && openMenu==menu){
+                    openMenu=null;
+                    menu.Dispose();
+                    TrackSelection();
+                }
+            }
+        }
+
+        internal void DismissMenu()
+        {
+            var menu=openMenu;
+            if(menu!=null && !menu.IsDisposed && menu.Visible)
+                menu.Close(ToolStripDropDownCloseReason.AppClicked);
+        }
+
+        internal bool NeedsOutside {
+            get { return MenuVisible || CalendarFlyout.Opened ||
+                Tiles.Any(t=>!t.IsDisposed && (t.HasSelection || t.EditingSearch)); }
+        }
+
         internal void TrackSelection()
         {
             if (!Testing && !Exiting)
-                listener.WatchOutside(CalendarFlyout.Opened || Tiles.Any(t=>!t.IsDisposed && t.HasSelection));
+                listener.WatchOutside(NeedsOutside);
         }
 
-        internal void ClearElsewhere(Tile retain)
+        private void ExternalPress()
+        {
+            // Clicking the IME candidate window can look like an external click.
+            // A real focus loss still ends editing through InlineSearch.OnLostFocus.
+            ClearElsewhere(null,Tiles.FirstOrDefault(t=>!t.IsDisposed && t.ComposingSearch));
+        }
+
+        internal void ClearElsewhere(Tile retain,Tile retainSearch=null)
         {
             if (Tile.IsDragging) return;
+            DismissMenu();
             CalendarFlyout.Dismiss();
-            foreach (var tile in Tiles)
-                if (tile!=retain && !tile.IsDisposed) tile.ClearSelection();
+            foreach (var tile in Tiles){
+                if(tile.IsDisposed)continue;
+                if(tile!=retain)tile.ClearSelection();
+                if(tile!=retainSearch && tile.EditingSearch)tile.HideSearch();
+            }
             TrackSelection();
         }
     }
@@ -96,7 +169,7 @@ namespace Shige
             string key=KeyAt(point);
             bool keepHere=!Journal && (key.StartsWith("f:") || key=="thumb" ||
                 (button==MouseButtons.Left && ctrl && key=="" && point.Y>=YBody));
-            App.ClearElsewhere(keepHere ? this : null);
+            App.ClearElsewhere(keepHere ? this : null,key=="search" && button==MouseButtons.Left ? this : null);
         }
     }
 }

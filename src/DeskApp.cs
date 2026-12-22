@@ -94,7 +94,7 @@ namespace Shige
             Model = model ?? Data.Load(Work);
             Model.Opacity = Math.Min(92, Math.Max(21, Model.Opacity));
             listener = new Bridge();
-            listener.Outside = delegate { ClearElsewhere(null); };
+            listener.Outside = ExternalPress;
             Bank = new IconBank(listener);
             if (!Testing)
             {
@@ -632,13 +632,13 @@ namespace Shige
             });
             Ui.Option(contextMenuStrip, "使用帮助", delegate
             {
-                Ui.Warn("拾格  1.5.0  ·  GPL-3.0-only\r\nCopyright (C) 2026 ZouYan93\r\nhttps://github.com/ZouYan93/ShigeDesk\r\n\r\n双击标题折叠，右上角 × 关闭当前面板。\r\n托盘菜单可恢复已关闭的面板，Ctrl + Alt + 空格全部唤回。\r\n从图标间隙拖出蓝框多选，Ctrl 加选，拖到另一分区可调整分组。\r\n拖入映射文件夹默认复制，按 Shift 移动。F5 刷新。\r\n日记标题栏切换列表或月历，月历按天展示待办。\r\n用 ‹ › 或 PageUp / PageDown 翻月，点日期查看，双击添加。\r\n点击文字编辑记录，勾选方框完成待办。\r\nCtrl + F 搜索，Ctrl + Enter 保存。\r\n\r\n数据目录\r\n" + Data.Dir);
+                Ui.Warn("拾格  1.5.1  ·  GPL-3.0-only\r\nCopyright (C) 2026 ZouYan93\r\nhttps://github.com/ZouYan93/ShigeDesk\r\n\r\n双击标题折叠，右上角 × 关闭当前面板。\r\n托盘菜单可恢复已关闭的面板，Ctrl + Alt + 空格全部唤回。\r\n从图标间隙拖出蓝框多选，Ctrl 加选，拖到另一分区可调整分组。\r\n拖入映射文件夹默认复制，按 Shift 移动。F5 刷新。\r\n日记标题栏切换列表或月历，月历按天展示待办。\r\n用 ‹ › 或 PageUp / PageDown 翻月，点日期查看，双击添加。\r\n点击文字编辑记录，勾选方框完成待办。\r\nCtrl + F 搜索，Ctrl + Enter 保存。\r\n\r\n数据目录\r\n" + Data.Dir);
             });
             Ui.Option(contextMenuStrip, "退出拾格", delegate
             {
                 ExitThread();
             });
-            Ui.Popup(contextMenuStrip, Cursor.Position);
+            Popup(contextMenuStrip, Cursor.Position);
         }
 
         protected override void ExitThreadCore()
@@ -666,6 +666,7 @@ namespace Shige
                 {
                     newDay.Dispose();
                 }
+                DismissMenu();
                 CalendarFlyout.Dismiss();
                 listener.WatchOutside(false);
                 listener.Outside=null;

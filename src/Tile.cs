@@ -60,7 +60,7 @@ namespace Shige
 
         internal Zone Z;
 
-        private readonly TextBox query;
+        private readonly InlineSearch query;
 
         private readonly ToolTip tips = new ToolTip
         {
@@ -355,7 +355,7 @@ namespace Shige
                 App.Journal.BringToFront();
                 return;
             case "menu":
-                Context("");
+                Context("menu");
                 return;
             case "open":
             case "path":
@@ -397,7 +397,7 @@ namespace Shige
             {
                 ContextMenuStrip contextMenuStrip = Ui.Menu();
                 ExportChoices(contextMenuStrip);
-                Ui.Popup(contextMenuStrip, Cursor.Position);
+                App.Popup(contextMenuStrip, Cursor.Position,Z.Id+"/export");
                 return;
             }
             case "date":
@@ -455,7 +455,7 @@ namespace Shige
         {
             ClearTip();
             var menu=BuildMenu(key);
-            if(menu!=null)Ui.Popup(menu,Cursor.Position);
+            if(menu!=null)App.Popup(menu,Cursor.Position,Z.Id+"/"+key);
         }
 
         internal ContextMenuStrip BuildMenu(string key)
@@ -840,14 +840,7 @@ namespace Shige
             int button=W>=420?91:67;
             ActionPill(g,"task","＋ 待办",16,56,button,33,true);
             ActionPill(g,"note","＋ 日记",23+button,56,button,33,false);
-            int find=31+2*button;
-            Ui.Fill(g,hover=="search"?Ui.hover:Color.FromArgb(55,14,40,53),find,56,W-find-16,33,11);
-            Ui.Border(g,Ui.line,find,56,W-find-16,33,11);
-            Ui.Sym(g,"\ue721",find+4,56,26,33,13,Ui.lite);
-            Ui.T(g,Search==""?(W>410?"搜索文字或日期":"搜索"):Search,
-                find+33,56,W-find-(Search==""?54:80),33,13,Ui.lite);
-            Add("search",find,56,W-find-16,33);
-            if(Search!="")Glyph(g,"clear","\ue711",W-47,57,"清除搜索");
+            DrawSearch(g);
             int tags=Math.Min(234,W-134);
             Ui.Fill(g,Color.FromArgb(48,9,22,31),16,99,tags,32,11);
             string[] names={"全部","待办","日记","已完成"};
@@ -1218,21 +1211,6 @@ namespace Shige
             }
         }
 
-        private void DrawSearch(Graphics g, int y)
-        {
-            Ui.Fill(g, Ui.hover, 15, y, W - 30, 33, 9);
-            Ui.Sym(g, "\ue721", 19, y, 27, 33, 14, Ui.lite);
-            if (!query.Visible)
-            {
-                Ui.T(g, (Search.Length != 0) ? Search : (Journal ? "搜索文字或日期" : "搜索本区文件"), 46, y, W - 102, 33, 13, (Search.Length == 0) ? Ui.lite : Ui.white);
-            }
-            Add("search", 15, y, W - 30, 33);
-            if (queryOpen || Search.Length > 0)
-            {
-                Glyph(g, "clear", "\ue711", W - 47, y + 1, "清除搜索");
-            }
-        }
-
         private void ScrollRange(int content)
         {
             thumbTrack = Math.Max(0, H - YBody - 15);
@@ -1298,7 +1276,7 @@ namespace Shige
         {
             if (queryOpen)
             {
-                DrawSearch(g, 54);
+                DrawSearch(g);
             }
             else if (Home)
             {
@@ -1489,15 +1467,7 @@ namespace Shige
             Text = "拾格 · " + z.Title;
             base.KeyPreview = true;
             AllowDrop = !Journal;
-            query = new TextBox
-            {
-                Font = Ui.F(13),
-                ForeColor = Ui.white,
-                BackColor = Ui.bg,
-                Visible = false,
-                BorderStyle = BorderStyle.None,
-                MaxLength = 250
-            };
+            query = new InlineSearch(this);
             query.TextChanged += delegate
             {
                 ResetScroll();
@@ -1685,30 +1655,6 @@ namespace Shige
             Invalidate();
         }
 
-        private void HideSearch()
-        {
-            query.Visible = false;
-            if (query.TextLength == 0)
-            {
-                queryOpen = false;
-            }
-            Invalidate();
-        }
-
-        private void FindText()
-        {
-            ClearTip();
-            Z.Fold = false;
-            queryOpen = true;
-            Apply();
-            var field=hits.FirstOrDefault(t=>t.Key=="search" && t.Bounds.Y>=46);
-            var anchor=RectangleToScreen(field==null?Ui.R(15,54,W-30,32):PopupStyle.LogicalBounds(field.Bounds));
-            var box=new SearchWindow(this,anchor);
-            box.FormClosed+=delegate{if(!IsDisposed)HideSearch();};
-            box.Show();
-            box.Activate();
-        }
-
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             if(Journal && Z.MonthView && (ModifierKeys&Keys.Control)!=0) StepMonth(-Math.Sign(e.Delta));
@@ -1725,6 +1671,16 @@ namespace Shige
             {
                 Point pt = Logical(e.Location);
                 pressed = KeyAt(pt);
+                if((pressed=="menu" || pressed=="export" || pressed.StartsWith("more:")) &&
+                    App.ConsumeMenuDismissal(Z.Id+"/"+pressed)){
+                    pressed="";
+                    return;
+                }
+                if(pressed=="search"){
+                    lastCell=pressed="";
+                    StartSearchSelection(e.X);
+                    return;
+                }
                 down = Cursor.Position;
                 origin = new Point(Z.X, Z.Y);
                 oldW = W;
@@ -1750,6 +1706,7 @@ namespace Shige
             {
                 int num = Ui.D(Cursor.Position.X - down.X);
                 int num2 = Ui.D(Cursor.Position.Y - down.Y);
+                if(searchAnchor>=0){ExtendSearchSelection(e.X);return;}
                 if(drawingBox){UpdateBox(q);return;}
                 if (moving || sizing)
                 {
@@ -1786,9 +1743,9 @@ namespace Shige
             {
                 App.DesktopExposed();
                 hover = text2;
-                Cursor = ((text2 == "resize") ? Cursors.SizeNWSE : ((text2 == "drag" && !Z.Locked) ? Cursors.SizeAll : ((text2 == "" || text2 == "drag" || text2.StartsWith("f:")) ? Cursors.Default : Cursors.Hand)));
+                Cursor = text2=="search"?Cursors.IBeam:((text2 == "resize") ? Cursors.SizeNWSE : ((text2 == "drag" && !Z.Locked) ? Cursors.SizeAll : ((text2 == "" || text2 == "drag" || text2.StartsWith("f:")) ? Cursors.Default : Cursors.Hand)));
                 string text3 = ((hit == null) ? "" : hit.Info);
-                if (text3 != tip && !Ui.MenuVisible)
+                if (text3 != tip && !App.MenuVisible)
                 {
                     tip = text3;
                     tips.SetToolTip(this, tip);
@@ -1810,6 +1767,11 @@ namespace Shige
             base.OnMouseUp(e);
             Point pt = Logical(e.Location);
             string text = KeyAt(pt);
+            if(searchAnchor>=0 && e.Button==MouseButtons.Left){
+                searchAnchor=-1;
+                Capture=false;
+                return;
+            }
             if(drawingBox&&e.Button==MouseButtons.Left){drawingBox=false;boxRect=Rectangle.Empty;Capture=false;keep=null;App.TrackSelection();Invalidate();return;}
             if(dragFile!=""&&e.Button==MouseButtons.Left&&ModifierKeys==Keys.None&&chosen.Count>1){
                 chosen.Clear();chosen.Add(dragFile);Invalidate();
@@ -1847,6 +1809,9 @@ namespace Shige
             if (e.Button == MouseButtons.Left)
             {
                 string text = KeyAt(Logical(e.Location));
+                if(text=="search" && EditingSearch){
+                    query.SelectAll();searchAnchor=-1;pressed=lastCell="";Capture=false;Invalidate();return;
+                }
                 if(Journal && Z.MonthView && lastCell!=""){
                     // Revealing the agenda can move another date beneath the pointer.
                     string day=lastCell.Substring(5);
@@ -1866,6 +1831,11 @@ namespace Shige
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if(keyData==Keys.Escape && App.MenuVisible){App.DismissMenu();return true;}
+            if(EditingSearch){
+                if(!ComposingSearch && SearchKey(keyData))return true;
+                return base.ProcessCmdKey(ref msg,keyData);
+            }
             if(MonthKey(keyData))return true;
             if(!Journal&&!query.Focused&&FileKeys(keyData))return true;
             if(keyData==(Keys.Alt|Keys.F4) && !Loose){App.ClosePanel(this);return true;}

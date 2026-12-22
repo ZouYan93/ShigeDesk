@@ -75,10 +75,9 @@ internal sealed partial class Tile {
             Z.W=318;Z.H=335;Apply();
             PickDate(leap);Render(g);
             var small=hits.Single(h=>h.Key=="search").Bounds;
-            using(var bar=new SearchWindow(this,PopupStyle.LogicalBounds(small))){
-                Check.Yes("small search stays inside its field",bar.Width<=Ui.P(small.Width) &&
-                    !small.IntersectsWith(hits.First(h=>h.Key=="note").Bounds));
-            }
+            Check.Yes("small search stays inside its field",small==SearchField &&
+                PopupStyle.LogicalBounds(small).Contains(SearchTextBounds) &&
+                !small.IntersectsWith(hits.First(h=>h.Key=="note").Bounds));
             Check.Yes("agenda scroll keeps navigation and header separate",
                 scroll>0 && hits.Any(h=>h.Key=="month-forward" && h.Bounds.Bottom<=YBody) &&
                 hits.Where(h=>h.Key.StartsWith("cell:") || h.Key.StartsWith("edit:")).All(h=>h.Bounds.Top>=YBody));
