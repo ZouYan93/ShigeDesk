@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 ZouYan93
+
+using System;
+using System.IO;
+using System.Linq;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Diagnostics;
+using System.Threading;
+using System.Text;
+using System.Runtime.InteropServices;
+namespace Shige {
+internal sealed partial class Tile {
+    internal void Rubber(){
+        using(var b=new Bitmap(Width,Height))using(var g=Graphics.FromImage(b)){
+            Render(g);
+            var icons=hits.Where(h=>h.Key.StartsWith("f:")).ToList();
+            var first=icons[0].Bounds;var second=icons[1].Bounds;
+            var gap=new Point((first.Right+second.Left)/2,first.Top+24);
+            Check.Yes("empty space between icons",At(gap)==null);
+            var middle=new Point(second.Left+second.Width/2,second.Top+12);
+            dragOrigin=this;dragPaths=new[]{Z.Files[0]};
+            Check.Yes("adjacent icon drop uses trailing edge",InsertAt(icons[1],middle)==2);
+            dragOrigin=null;dragPaths=null;
+            Check.Yes("system drag threshold",!OutsideDragThreshold(Point.Empty,Point.Empty)&&OutsideDragThreshold(Point.Empty,new Point(72,0)));
+            StartSelection(new Point(6,YBody+1));
+            UpdateBox(new Point(182,YBody+75));
+            Render(g);
+            Check.Yes("box drawing / multiple selection",drawingBox&&boxRect.Width>10&&Selected().Length>=2);
+            drawingBox=false;chosen.Clear();
+            Check.Yes("Ctrl+A",FileKeys(Keys.Control|Keys.A)&&Selected().Length==Z.Files.Count);
+            Check.Yes("Esc",FileKeys(Keys.Escape)&&Selected().Length==0);
+        }
+    }
+    internal void IntoSubfolder(string file,string child){
+        using(var bitmap=new Bitmap(Width,Height))using(var g=Graphics.FromImage(bitmap))Render(g);
+        var box=hits.First(x=>x.Key=="f:"+child).Bounds;
+        var p=PointToScreen(new Point(Ui.P(box.Left+10),Ui.P(box.Top+10)));
+        var d=new DataObject();d.SetData(DataFormats.FileDrop,new[]{file});
+        var e=new DragEventArgs(d,0,p.X,p.Y,DragDropEffects.Move|DragDropEffects.Copy,DragDropEffects.None);
+        OnDragEnter(e);OnDragOver(e);
+        Check.Yes("subfolder copy destination",transferDir==child&&e.Effect==DragDropEffects.Copy);
+        OnDragLeave(EventArgs.Empty);
+        e=new DragEventArgs(d,4,p.X,p.Y,DragDropEffects.Move|DragDropEffects.Copy,DragDropEffects.None);
+        OnDragEnter(e);
+        Check.Yes("Shift move destination",transferDir==child&&e.Effect==DragDropEffects.Move);
+        OnDragLeave(EventArgs.Empty);
+        int old=version;
+        for(int j=0;j<50;j++)FineRefresh();
+        Check.Yes("50 refreshes share one pending scan",version==old+1);
+    }
+    internal void DropTest(string file){
+        var data=new DataObject();
+        data.SetData(DataFormats.FileDrop,new[]{file});
+        var point=PointToScreen(new Point(2,2));
+        var e=new DragEventArgs(data,0,point.X,point.Y,DragDropEffects.Move|DragDropEffects.Copy|DragDropEffects.Link,DragDropEffects.None);
+        OnDragEnter(e);OnDragOver(e);
+        Check.Yes("drop effect "+Z.Kind,e.Effect==(Pins?DragDropEffects.Link:DragDropEffects.Copy));
+        OnDragDrop(e);
+    }
+}
+internal static class Check {
+    static int n;
+    internal static void Yes(string title,bool ok){
+        if(!ok)throw new InvalidOperationException(title);
+        n++;Console.WriteLine("PASS "+title);
+    }
+    static void Pump(int ms){var sw=Stopwatch.StartNew();while(sw.ElapsedMilliseconds<ms){Application.DoEvents();Thread.Sleep(12);}}
+    [STAThread]public static int Main(){
+        Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Ui.Scale=2;
+        string dir=Path.Combine(Path.GetTempPath(),"ShigeTest-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try{
+            Point step;uint flags;
+            var native=ShellFiles.Read(out step,out flags);
+            Yes("native desktop read "+native.Count+" grid "+step,step.X>0&&step.Y>0);
+            var fresh = new Store(dir).Load(new Size(1536,912));
+            Yes("first launch uses local defaults", !fresh.Desktop && fresh.Entries.Count==0 &&
+                fresh.Zones.Count==7 && fresh.Zones.Count(z=>z.Kind=="loose")==1 &&
+                fresh.Zones.Where(z=>z.Kind=="pins").All(z=>z.Files.Count==0));
+            Yes("known folder mapping", fresh.Zones.Single(z=>z.Kind=="folder").Folder==
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) ||
+                fresh.Zones.Single(z=>z.Kind=="folder").Folder==Layout.Desktops[0]);
+            fresh.Put(new Entry{Day="2025-02-01", Body="公园散步", Task=true, Done=false});
+            fresh.Put(new Entry{Day="2025-02-01", Body="读书记录", Task=false});
+            fresh.Put(new Entry{Day="2025-02-02", Body="整理照片", Task=true, Done=true});
+            Yes("journal filter and task search",fresh.Find("散步",1,"2025-02-01").Count==1 &&
+                fresh.Find("",2,"").Count==1 && fresh.Find("",3,"").Count==1);
+            string md=Workspace.Markdown(fresh.Find("",0,""));
+            Yes("Markdown groups dates and checkboxes",md.Contains("## 2025-02-01")&&
+                md.Contains("- [x] 整理照片") && md.Contains("- [ ] 公园散步") && md.Contains("读书记录"));
+            string A=Path.Combine(dir,"a"),B=Path.Combine(dir,"b");
+            Directory.CreateDirectory(A);Directory.CreateDirectory(B);
+            var files=Enumerable.Range(0,5).Select(i=>Path.Combine(A,"样例 "+i+".txt")).ToArray();
+            foreach(string f in files)File.WriteAllText(f,"保留原内容");
+            Yes("skip same folder",Tile.ForTransfer(files,A).Length==0);
+            Yes("skip recursive child",Tile.ForTransfer(new[]{dir},B).Length==0);
+            Yes("multiple copy",ShellFiles.transfer(IntPtr.Zero,2,files.Take(2).ToArray(),B,0)==0&&Directory.GetFiles(B).Length==2&&File.Exists(files[0]));
+            Yes("duplicate preserved",ShellFiles.transfer(IntPtr.Zero,1,new[]{files[0]},B,0)==0&&Directory.GetFiles(B).Length==3);
+            Yes("move explicit",ShellFiles.transfer(IntPtr.Zero,1,new[]{files[4]},B,1)==0&&!File.Exists(files[4])&&Directory.GetFiles(B).Length==4);
+            var w=new Workspace();var a=w.Add("日常","pins",0);var b=w.Add("独立","pins",1);
+            var dz=w.Add("映射","folder",0);dz.Folder=B;
+            w.Add("日志","journal",0);w.Put(new Entry{Body="备忘"});
+            using(var app=new DeskApp(true,dir,new Size(1536,912),w)){
+                var t=app.Build(a);var into=app.Build(b);var folder=app.Build(dz);
+                t.LinkBlock(files.Take(4).ToArray(),-1,null,false);t.Rubber();
+                var actual=ShellFiles.startFileDrag(t.Handle,2,files.Take(2).ToArray(),-1);
+                Console.WriteLine("Shell payload flags "+actual);
+                Yes("Windows CF_HDROP and shell drag bitmap",actual==3);
+                var slots=new System.Collections.Generic.Dictionary<Point,Rectangle>();
+                slots[new Point(230,2)]=new Rectangle(200,0,100,100);
+                slots[new Point(30,2)]=new Rectangle(0,0,100,100);
+                Yes("desktop return near cursor",NativeDesk.Nearest(slots,new Point(220,25),1).Single()==new Point(230,2));
+                t.LinkBlock(new[]{files[2]},0,t,false);
+                Yes("reorder",a.Files[0]==files[2]&&a.Files.Count==4);
+                into.LinkBlock(new[]{files[0],files[1]},-1,t,false);
+                Yes("move icons only",a.Files.Count==2&&b.Files.Count==2&&File.Exists(files[0]));
+                into.LinkBlock(new[]{files[2]},-1,t,true);
+                Yes("Ctrl copy icon",a.Files.Count==2&&b.Files.Count==3);
+                t.DropTest(files[0]);folder.DropTest(files[0]);
+                Pump(280);
+                Yes("folder list",folder.listing.Paths.Count==4);
+                var old=folder.listing.Paths.ToList();
+                folder.FineRefresh();Yes("no empty frame",folder.listing.Paths.SequenceEqual(old));Pump(180);
+                var newName=Path.Combine(B,"new.txt");File.WriteAllText(newName,"test");Pump(1150);
+                Yes("folder watcher",folder.listing.Paths.Contains(newName));
+                var child=Directory.CreateDirectory(Path.Combine(B,"子文件夹")).FullName;
+                folder.FineRefresh();Pump(500);folder.IntoSubfolder(files[0],child);Pump(700);
+                Yes("mapping remains populated",folder.listing.Paths.Contains(child));
+                Yes("save and reopen",app.Data.Load(app.Work).Entries.Single().Body=="备忘");
+            }
+            Console.WriteLine("Total "+n);return 0;
+        }catch(Exception e){Console.Error.WriteLine(e);return 1;}
+        finally{
+            if(Path.GetFullPath(dir).StartsWith(Path.GetFullPath(Path.GetTempPath())+"ShigeTest-",StringComparison.OrdinalIgnoreCase))
+                Directory.Delete(dir,true);
+        }
+    }
+}
+}
