@@ -1,5 +1,5 @@
-rem SPDX-License-Identifier: GPL-3.0-only
 @echo off
+rem SPDX-License-Identifier: GPL-3.0-only
 setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
@@ -16,7 +16,13 @@ g++.exe -std=c++17 -m64 -O2 -shared -s -static -o release\ShigeShell.dll src\Fol
 gcc.exe -m64 -Os -mwindows -s -o release\ShigeIconRestore.exe src\Restore.c -lshell32 -luser32 || exit /b 1
 "%CSC%" %COMMON% /target:winexe "/out:release\拾格.exe" src\*.cs || exit /b 1
 echo Built ShigeDesk in release\
+if /i "%~1"=="windows" goto windows
 if /i not "%~1"=="test" exit /b 0
 "%CSC%" %COMMON% /target:exe /main:Shige.Check /out:release\ShigeCheck.exe src\*.cs verify\Check.cs || exit /b 1
 release\ShigeCheck.exe
+exit /b %errorlevel%
+
+:windows
+"%CSC%" %COMMON% /target:exe /main:Shige.ClickTest /out:release\ShigeWindowCheck.exe src\*.cs verify\WindowCheck.cs || exit /b 1
+release\ShigeWindowCheck.exe
 exit /b %errorlevel%

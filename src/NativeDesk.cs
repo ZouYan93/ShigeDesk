@@ -111,7 +111,7 @@ internal sealed class NativeDesk {
             Point step;uint flags;
             var all=ShellFiles.Read(out step,out flags);
             if((flags&1)!=0){Detail="Windows automatic arrangement active";return false;}
-            var pinned=new HashSet<string>(app.Model.Zones.Where(z=>z.Kind=="pins"||z.Kind=="home").SelectMany(z=>z.Files),Ignore);
+            var pinned=new HashSet<string>(app.Model.Zones.Where(z=>!z.Hidden && (z.Kind=="pins"||z.Kind=="home")).SelectMany(z=>z.Files),Ignore);
             if(pinned.Contains("::Recycle"))pinned.Add("::{645FF040-5081-101B-9F08-00AA002F954E}");
             if(pinned.Contains("::Computer"))pinned.Add("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}");
             if(pinned.Contains("::Control"))pinned.Add("::{26EE0668-A00A-44D7-9371-BEB064C98683}");

@@ -91,6 +91,7 @@ namespace Shige
             Model = model ?? Data.Load(Work);
             Model.Opacity = Math.Min(92, Math.Max(21, Model.Opacity));
             listener = new Bridge();
+            listener.Outside = delegate { ClearElsewhere(null); };
             Bank = new IconBank(listener);
             if (!Testing)
             {
@@ -186,7 +187,7 @@ namespace Shige
         {
             Tile tile = new Tile(this, z);
             Tiles.Add(tile);
-            if (!Testing && (!tile.Loose || Model.Desktop))
+            if (!Testing && !z.Hidden && (!tile.Loose || Model.Desktop))
             {
                 tile.Show();
                 tile.ShowFrame();
@@ -230,6 +231,7 @@ namespace Shige
             }
             try
             {
+                ClearElsewhere(null);
                 active = e;
                 return e.ShowDialog() == DialogResult.OK;
             }
@@ -364,8 +366,42 @@ namespace Shige
             }
         }
 
-        private void RestoreAll()
+        internal void ClosePanel(Tile tile)
         {
+            if (tile.Loose || tile.IsDisposed || tile.Z.Hidden) return;
+            ClearElsewhere(null);
+            tile.Z.Hidden=true;
+            tile.Hide();
+            Save();
+            if (!Tiles.Any(t=>!t.Loose && !t.Z.Hidden)) HideAll();
+            else if (Model.Desktop && !Native.Active) StartProbe();
+        }
+
+        internal void ReopenPanel(Tile tile)
+        {
+            if (tile.Loose || tile.IsDisposed) return;
+            tile.Z.Hidden=false;
+            if(!Testing){
+                if(Model.Desktop && Tiles.Any(t=>t.Loose && !t.Visible)){
+                    SetDesktop(true);
+                    return;
+                }
+                tile.Apply();
+                tile.Show();
+                tile.BringToFront();
+                tile.ShowFrame();
+                if (Model.Desktop && !Native.Active) StartProbe();
+            }
+            Save();
+        }
+
+        internal void RestoreAll()
+        {
+            if (Tiles.Any(t=>t.Z.Hidden)) {
+                foreach(var t in Tiles)t.Z.Hidden=false;
+                Save();
+            }
+            if (Testing) return;
             if (Model.Desktop)
             {
                 foreach (Tile tile in Tiles)
@@ -425,7 +461,7 @@ namespace Shige
                 {
                     break;
                 }
-                if (!tile.Visible)
+                if (!tile.Visible && !tile.Z.Hidden)
                 {
                     tile.Show();
                 }
@@ -474,7 +510,7 @@ namespace Shige
             if (Model.Desktop)
             {
                 foreach (var lane in Tiles.Where(t=>t.Loose)) lane.WatchDesktop();
-                StartProbe();
+                if (Tiles.Any(t=>!t.Loose && !t.Z.Hidden)) StartProbe(); else HideAll();
             }
             Save();
             NoteStatus();
@@ -492,7 +528,7 @@ namespace Shige
             {
                 tile.Z.Fold = false;
                 tile.Apply();
-                if (!tile.Visible && (!tile.Loose || Model.Desktop))
+                if (!tile.Visible && !tile.Z.Hidden && (!tile.Loose || Model.Desktop))
                 {
                     tile.Show();
                 }
@@ -535,6 +571,15 @@ namespace Shige
                 OnSignal(1);
             });
             Ui.Option(contextMenuStrip, showHot ? "唤出面板     Ctrl + Alt + 空格" : "唤出面板", RestoreAll);
+            var closed=Tiles.Where(t=>!t.Loose && t.Z.Hidden).ToArray();
+            if(closed.Length>0){
+                var reopen=new ToolStripMenuItem("已关闭的面板 ("+closed.Length+")");
+                foreach(var tile in closed){
+                    var restore=tile;
+                    Ui.Option(reopen.DropDown,restore.Z.Title,delegate{ReopenPanel(restore);});
+                }
+                contextMenuStrip.Items.Add(reopen);
+            }
             Ui.Option(contextMenuStrip, "暂时隐藏面板", HideAll);
             Ui.Option(contextMenuStrip, (LoginEnabled() ? "✓  " : "    ") + "登录后启动拾格", ToggleLogin);
             contextMenuStrip.Items.Add(new ToolStripSeparator());
@@ -582,7 +627,7 @@ namespace Shige
             });
             Ui.Option(contextMenuStrip, "使用帮助", delegate
             {
-                Ui.Warn("拾格  1.3.2  ·  GPL-3.0-only\r\nCopyright (C) 2026 ZouYan93\r\nhttps://github.com/ZouYan93/ShigeDesk\r\n\r\n拖动标题栏移动，双击标题折叠，拖动右下角缩放。\r\n从图标间隙拖出蓝框多选，Ctrl 加选，拖到另一分区可调整分组。\r\n拖入映射文件夹默认复制，按 Shift 移动。F5 刷新。\r\n点击文字编辑记录，勾选方框完成待办。\r\nCtrl + F 搜索，Ctrl + Enter 保存。\r\n\r\n数据目录\r\n" + Data.Dir);
+                Ui.Warn("拾格  1.4.0  ·  GPL-3.0-only\r\nCopyright (C) 2026 ZouYan93\r\nhttps://github.com/ZouYan93/ShigeDesk\r\n\r\n双击标题折叠，右上角 × 关闭当前面板。\r\n托盘菜单可恢复已关闭的面板，Ctrl + Alt + 空格全部唤回。\r\n从图标间隙拖出蓝框多选，Ctrl 加选，拖到另一分区可调整分组。\r\n拖入映射文件夹默认复制，按 Shift 移动。F5 刷新。\r\n点击文字编辑记录，勾选方框完成待办。\r\nCtrl + F 搜索，Ctrl + Enter 保存。\r\n\r\n数据目录\r\n" + Data.Dir);
             });
             Ui.Option(contextMenuStrip, "退出拾格", delegate
             {
@@ -616,6 +661,9 @@ namespace Shige
                 {
                     newDay.Dispose();
                 }
+                CalendarFlyout.Dismiss();
+                listener.WatchOutside(false);
+                listener.Outside=null;
                 listener.Signal = null;
                 if (hot)
                 {
@@ -754,11 +802,11 @@ namespace Shige
         private void CheckScreen(object sender, EventArgs e)
         {
             probe.Stop();
-            if (Exiting || !Model.Desktop || Tiles.Any((Tile t) => t.IsDisposed || !t.Visible))
+            if (Exiting || !Model.Desktop || Tiles.Any((Tile t) => !t.Z.Hidden && (t.IsDisposed || !t.Visible)))
             {
                 return;
             }
-            int[] array = Tiles.Select((Tile t) => (!t.Loose || t.listing.Paths.Count != 0) ? t.surface.ScreenMatch(t) : 100).ToArray();
+            int[] array = Tiles.Where(t=>!t.Z.Hidden).Select((Tile t) => (!t.Loose || t.listing.Paths.Count != 0) ? t.surface.ScreenMatch(t) : 100).ToArray();
             string text = string.Join(",", array);
             if (array.All((int i) => i >= 65))
             {
@@ -800,7 +848,7 @@ namespace Shige
         internal void Mask(bool enable)
         {
             if(Testing)return;
-            if(enable&&verified&&Tiles.Any(t=>t.Loose)&&Tiles.All(t=>t.IsHandleCreated&&t.Visible&&t.surface.Error==0)){
+            if(enable&&verified&&Tiles.Any(t=>t.Loose)&&Tiles.All(t=>t.Z.Hidden || (t.IsHandleCreated&&t.Visible&&t.surface.Error==0))){
                 var list=Shell.ListOn(Shell.Desk());
                 if(list==IntPtr.Zero||!Shell.IsWindowVisible(list))return;
                 if(masked&&Native.Active&&list==iconList)return;
@@ -816,6 +864,7 @@ namespace Shige
 
         internal void HideAll()
         {
+            ClearElsewhere(null);
             StopProbe();
             Mask(false);
             foreach (Tile tile in Tiles)
@@ -826,7 +875,7 @@ namespace Shige
 
         private void UpdateTiles()
         {
-            string state=String.Join("|",Model.Zones.Select(z=>z.Id+"/"+z.X+","+z.Y+","+z.W+","+z.H+","+z.Fold+"/"+String.Join(";",z.Files)));
+            string state=String.Join("|",Model.Zones.Select(z=>z.Id+"/"+z.X+","+z.Y+","+z.W+","+z.H+","+z.Fold+","+z.Hidden+"/"+String.Join(";",z.Files)));
             bool changed=state!=fileState;fileState=state;
             if(changed&&Native.Active)Native.Schedule();
             foreach(var t in Tiles)if(!t.IsDisposed){

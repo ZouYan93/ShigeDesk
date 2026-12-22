@@ -102,7 +102,7 @@ namespace Shige
 
         internal static List<string> Loose(Workspace m)
         {
-            HashSet<string> used = new HashSet<string>(m.Zones.Where((Zone t) => t.Kind != "loose").SelectMany((Zone t) => t.Files), StringComparer.OrdinalIgnoreCase);
+            HashSet<string> used = new HashSet<string>(m.Zones.Where((Zone t) => t.Kind != "loose" && !t.Hidden).SelectMany((Zone t) => t.Files), StringComparer.OrdinalIgnoreCase);
             return Desktops.Where(d => !String.IsNullOrEmpty(d))
                 .SelectMany(d => FileList.Scan(d).Paths)
                 .Where(p => !used.Contains(p))

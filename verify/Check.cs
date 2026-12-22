@@ -33,6 +33,44 @@ internal sealed partial class Tile {
             Check.Yes("Esc",FileKeys(Keys.Escape)&&Selected().Length==0);
         }
     }
+    internal void TestSelectionAndClose(Tile folder,Tile journal){
+        using(var bitmap=new Bitmap(Width,Height))
+        using(var g=Graphics.FromImage(bitmap)) Render(g);
+        var icon=hits.First(h=>h.Key.StartsWith("f:")).Bounds;
+        FileKeys(Keys.Control|Keys.A);
+        BeginPointer(icon.Location,MouseButtons.Left,false);
+        Check.Yes("press on selected icon keeps multi-drag",Selected().Length==Z.Files.Count);
+        BeginPointer(new Point(4,YBody+4),MouseButtons.Left,true);
+        Check.Yes("Ctrl on an empty cell keeps selection",HasSelection);
+        BeginPointer(new Point(4,YBody+4),MouseButtons.Left,false);
+        Check.Yes("blank space deselects",!HasSelection);
+        FileKeys(Keys.Control|Keys.A);
+        folder.BeginPointer(new Point(20,18),MouseButtons.Left,false);
+        Check.Yes("click another tile clears file selection",!HasSelection);
+        FileKeys(Keys.Control|Keys.A);
+        journal.BeginPointer(new Point(50,21),MouseButtons.Left,false);
+        Check.Yes("click journal clears file selection",!HasSelection);
+        FileKeys(Keys.Control|Keys.A);
+        App.ClearElsewhere(null);
+        Check.Yes("external pointer dismissal clears anchors",!HasSelection && anchor==null);
+        int entries=App.Model.Entries.Count;
+        var files=Z.Files.ToList();
+        var geometry=Desired();
+        Check.Yes("close control has its own hit area",KeyAt(new Point(W-22,22))=="close");
+        Act("close");
+        var saved=App.Data.Load(App.Work);
+        Check.Yes("hidden state persists",Z.Hidden && saved.Zones.Single(z=>z.Id==Z.Id).Hidden);
+        Check.Yes("close preserves files, positions and notes",Z.Files.SequenceEqual(files) &&
+            geometry==Desired() && saved.Entries.Count==entries);
+        journal.Act("close");
+        App.ReopenPanel(this);
+        Check.Yes("individual restore leaves journal closed",!Z.Hidden && journal.Z.Hidden);
+        App.RestoreAll();
+        Check.Yes("show all clears hidden flags",!App.Model.Zones.Any(z=>z.Hidden));
+        journal.PickDate("2026-01-18");
+        journal.Act("undate");
+        Check.Yes("clear date without losing records",journal.onlyDay=="" && entries==App.Model.Entries.Count);
+    }
     internal void IntoSubfolder(string file,string child){
         using(var bitmap=new Bitmap(Width,Height))using(var g=Graphics.FromImage(bitmap))Render(g);
         var box=hits.First(x=>x.Key=="f:"+child).Bounds;
@@ -67,6 +105,46 @@ internal static class Check {
         n++;Console.WriteLine("PASS "+title);
     }
     static void Pump(int ms){var sw=Stopwatch.StartNew();while(sw.ElapsedMilliseconds<ms){Application.DoEvents();Thread.Sleep(12);}}
+    static void CalendarChecks(Tile owner){
+        var zone=new Zone{PreferredOrder=new[]{"B","C"}};
+        Yes("optional display order preserves unmatched items",zone.OrderPaths(
+            new System.Collections.Generic.List<string>{"D","A","C","B"}).SequenceEqual(new[]{"B","C","D","A"}));
+        string picked="untouched";
+        var desk=new Rectangle(0,0,1920,1080);
+        var button=new Rectangle(1840,975,72,40);
+        var size=Ui.Size(322,364);
+        var pos=CalendarFlyout.Place(button,size,desk);
+        Yes("calendar stays within work area at 200 percent",desk.Contains(new Rectangle(pos,size)) && pos.Y<button.Top);
+        using(var cal=new CalendarFlyout(owner,button,"2024-02-18",true,null,d=>picked=d)){
+            Yes("Monday first and leap day",cal.StartDay==new DateTime(2024,1,29));
+            cal.Choose(10+(new DateTime(2024,2,29)-cal.StartDay).Days);
+            Yes("select leap day",picked=="2024-02-29");
+        }
+        using(var cal=new CalendarFlyout(owner,button,"2025-12-31",true,null,d=>picked=d)){
+            cal.Choose(1);
+            Yes("month navigation over new year",cal.StartDay==new DateTime(2025,12,29));
+            cal.Choose(2);
+            Yes("quick all dates action",picked=="");
+        }
+        using(var cal=new CalendarFlyout(owner,button,"",false,null,d=>picked=d)){
+            cal.Choose(3);
+            Yes("editor tomorrow shortcut",picked==Entry.Key(DateTime.Today.AddDays(1)));
+        }
+        var e=new Entry{Body="原文",Done=true,Task=true};
+        using(var edit=new Editor("随手记","",e)){
+            edit.Commit();
+            Yes("empty editor stays open",edit.DialogResult==DialogResult.None && e.Body=="原文");
+            edit.Body.Text="  记录一段文字  ";
+            edit.Choose(false);
+            edit.SetDay(new DateTime(2027,1,8));
+            edit.Commit();
+            Yes("switch type and date keeps text",!e.Done && !e.Task && e.Day=="2027-01-08" && e.Body=="记录一段文字");
+        }
+        using(var edit=new Editor("编辑记录",e.Body,e)){
+            edit.Body.Text="尚未保存";edit.SetDay(DateTime.Today);edit.Choose(true);
+        }
+        Yes("cancel leaves record untouched",e.Day=="2027-01-08" && !e.Task && e.Body=="记录一段文字");
+    }
     [STAThread]public static int Main(){
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Ui.Scale=2;
         string dir=Path.Combine(Path.GetTempPath(),"ShigeTest-"+Guid.NewGuid().ToString("N"));
@@ -129,6 +207,9 @@ internal static class Check {
                 folder.FineRefresh();Pump(500);folder.IntoSubfolder(files[0],child);Pump(700);
                 Yes("mapping remains populated",folder.listing.Paths.Contains(child));
                 Yes("save and reopen",app.Data.Load(app.Work).Entries.Single().Body=="备忘");
+                var journal=app.Build(w.Zones.Single(z=>z.Kind=="journal"));
+                t.TestSelectionAndClose(folder,journal);
+                CalendarChecks(t);
             }
             Console.WriteLine("Total "+n);return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}

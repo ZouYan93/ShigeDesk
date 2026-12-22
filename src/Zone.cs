@@ -26,6 +26,24 @@ namespace Shige
 
         public int H { get; set; }
 
+        public bool Hidden { get; set; }
+
+        // Optional display order. The rest retain their normal folder sorting.
+        public string[] PreferredOrder { get; set; }
+
+        internal List<string> OrderPaths(List<string> paths)
+        {
+            var order=PreferredOrder;
+            if (order==null || order.Length==0) return paths;
+            var rank=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+            for(int i=0;i<order.Length;i++)
+                if(!String.IsNullOrEmpty(order[i]))rank[order[i]]=i;
+            return System.Linq.Enumerable.ToList(System.Linq.Enumerable.OrderBy(paths,delegate(string path) {
+                int position;
+                return rank.TryGetValue(FileList.Label(path),out position)?position:Int32.MaxValue;
+            }));
+        }
+
         public bool Fold { get; set; }
 
         public bool Locked { get; set; }

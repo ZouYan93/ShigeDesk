@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace Shige
 {
-    internal class Bridge : Form
+    internal partial class Bridge : Form
     {
         internal Action<int> Signal;
 
@@ -26,6 +26,7 @@ namespace Shige
 
         protected override void WndProc(ref Message m)
         {
+            if(m.Msg==0x00FF) ReadMouse(m.LParam);
             if (Signal != null)
             {
                 int action = ((m.Msg == 786) ? m.WParam.ToInt32() : ((m.Msg == Restore) ? 2 : ((m.Msg == Explorer) ? 3 : ((m.Msg == 126) ? 4 : ((m.Msg == Stop) ? 5 : 0)))));

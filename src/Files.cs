@@ -131,7 +131,8 @@ internal sealed partial class Tile {
             Tile lane=returningToDesktop;
             returningToDesktop=null;dragOrigin=null;dragPaths=null;
             if(lane!=null&&!lane.IsDisposed){lane.ClearDrop();lane.ShowFrame();}
-            hover="";ClearDrop();Invalidate();
+            if(internallyHandled && App.Tiles.Any(t=>t!=this && t.HasSelection))ClearSelection();
+            hover="";ClearDrop();App.TrackSelection();Invalidate();
         }
     }
     bool Pins{get{return !Mapping&&!Loose&&!Journal;}}
@@ -220,7 +221,8 @@ internal sealed partial class Tile {
         if(!copy&&from!=null&&from!=this&&from.Pins){
             from.Z.Files.RemoveAll(f=>set.Contains(f));from.chosen.Clear();from.Invalidate();
         }
-        chosen.Clear();chosen.UnionWith(set);
+        App.ClearElsewhere(this);
+        chosen.Clear();chosen.UnionWith(set);App.TrackSelection();
         if(Z.Fold){Z.Fold=false;Apply();}else Invalidate();
         App.Save();
     }
@@ -262,15 +264,16 @@ internal sealed partial class Tile {
     }
     void AddFileMenu(ContextMenuStrip m,string path){
         if(!chosen.Contains(path)){chosen.Clear();chosen.Add(path);Invalidate();}
+        App.TrackSelection();
         if(IsPath(path))Ui.Option(m,"复制所选文件   Ctrl + C",CopyChosen);
         if(chosen.Count>1&&Pins)Ui.Option(m,"从分区移除 "+chosen.Count+" 个图标",RemoveChosen);
     }
-    void RemoveChosen(){if(!Pins)return;Z.Files.RemoveAll(s=>chosen.Contains(s));chosen.Clear();App.Save();Invalidate();}
+    void RemoveChosen(){if(!Pins)return;Z.Files.RemoveAll(s=>chosen.Contains(s));chosen.Clear();App.TrackSelection();App.Save();Invalidate();}
     bool FileKeys(Keys key){
-        if(key==(Keys.Control|Keys.A)){chosen.Clear();chosen.UnionWith(VisibleFiles());Invalidate();return true;}
+        if(key==(Keys.Control|Keys.A)){App.ClearElsewhere(this);chosen.Clear();chosen.UnionWith(VisibleFiles());App.TrackSelection();Invalidate();return true;}
         if(key==(Keys.Control|Keys.C)){CopyChosen();return true;}
         if(key==(Keys.Control|Keys.V)){PasteFiles();return true;}
-        if(key==Keys.Escape){chosen.Clear();drawingBox=false;boxRect=Rectangle.Empty;dragFile="";pressed="";Capture=false;Invalidate();return true;}
+        if(key==Keys.Escape){ClearSelection();App.TrackSelection();return true;}
         if(key==Keys.Enter&&chosen.Count==1){Shell.Open(chosen.First());return true;}
         if(key==Keys.Delete&&Pins&&chosen.Count!=0){RemoveChosen();return true;}
         return false;

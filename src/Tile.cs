@@ -211,7 +211,7 @@ namespace Shige
                         }
                         return 94;
                     }
-                    return 133;
+                    return 143;
                 }
                 return 4;
             }
@@ -310,6 +310,7 @@ namespace Shige
                     Z.Title = new DirectoryInfo(text).Name;
                 }
                 Z.Folder = text;
+                Z.PreferredOrder=null;
                 RefreshMap(true);
                 App.Save();
             }
@@ -337,7 +338,13 @@ namespace Shige
             case "home-note":
                 App.Journal.NewEntry(false, Entry.Today());
                 return;
+            case "close":
+                App.ClosePanel(this);
+                return;
+            case "undate":
+                PickDate("");return;
             case "pending":
+                if(App.Journal.Z.Hidden)App.ReopenPanel(App.Journal);
                 App.Journal.ResetFilters();
                 App.Journal.filter = 1;
                 App.Journal.Z.Fold = false;
@@ -616,6 +623,7 @@ namespace Shige
                     });
                 }
                 contextMenuStrip.Items.Add(new ToolStripSeparator());
+                Ui.Option(contextMenuStrip, "关闭此面板", delegate { App.ClosePanel(this); });
                 Ui.Option(contextMenuStrip, "拾格设置与退出", delegate
                 {
                     App.ShowMenu();
@@ -642,7 +650,7 @@ namespace Shige
             if (Loose && !base.IsDisposed && (App.Model.Desktop || Visible))
             {
                 if(App.Native.Active){App.Native.Schedule();return;}
-                listing.Paths = Shige.Layout.Loose(App.Model);
+                listing.Paths = Z.OrderPaths(Shige.Layout.Loose(App.Model));
                 Invalidate();
             }
         }
@@ -801,41 +809,40 @@ namespace Shige
 
         private void DrawJournal(Graphics g)
         {
-            int num = ((W > 410) ? 92 : 78);
-            ActionPill(g, "task", "＋ 待办", 15, 56, num, 30, false);
-            ActionPill(g, "note", "＋ 日记", 23 + num, 56, num, 30, false);
-            int num2 = 32 + 2 * num;
-            Ui.Fill(g, Ui.hover, num2, 56, W - num2 - 16, 30, 10);
-            Ui.Sym(g, "\ue721", num2 + 3, 56, 28, 30, 13, Ui.white);
-            Ui.T(g, (!(Search == "")) ? Search : ((W > 410) ? "搜索文字或日期" : "搜索"), num2 + 32, 56, W - num2 - 78, 30, 12, Ui.lite);
-            Add("search", num2, 56, W - num2 - 16, 30);
-            if (Search != "")
-            {
-                Glyph(g, "clear", "\ue711", W - 47, 56, "清除搜索");
+            int button=W>=420?91:67;
+            ActionPill(g,"task","＋ 待办",16,56,button,33,true);
+            ActionPill(g,"note","＋ 日记",23+button,56,button,33,false);
+            int find=31+2*button;
+            Ui.Fill(g,hover=="search"?Ui.hover:Color.FromArgb(55,14,40,53),find,56,W-find-16,33,11);
+            Ui.Border(g,Ui.line,find,56,W-find-16,33,11);
+            Ui.Sym(g,"\ue721",find+4,56,26,33,13,Ui.lite);
+            Ui.T(g,Search==""?(W>410?"搜索文字或日期":"搜索"):Search,
+                find+33,56,W-find-(Search==""?54:80),33,13,Ui.lite);
+            Add("search",find,56,W-find-16,33);
+            if(Search!="")Glyph(g,"clear","\ue711",W-47,57,"清除搜索");
+            int tags=Math.Min(234,W-134);
+            Ui.Fill(g,Color.FromArgb(48,9,22,31),16,99,tags,32,11);
+            string[] names={"全部","待办","日记","已完成"};
+            for(int i=0;i<4;i++){
+                string key="filter"+i;
+                int x=18+i*(tags-16)/4;
+                int width=i==3?14+tags-x:(tags-16)/4;
+                if(filter==i || hover==key)
+                    Ui.Fill(g,filter==i?Color.FromArgb(55,216,255,247):Ui.hover,x,101,width,28,9);
+                Ui.T(g,names[i],x,101,width,28,12,filter==i?Hue:Ui.lite,filter==i,1);
+                Add(key,x,99,width,32);
             }
-            string[] array = new string[4] { "全部", "待办", "日记", "已完成" };
-            int num3 = 15;
-            for (int i = 0; i < array.Length; i++)
-            {
-                int num4 = ((i == 3) ? 57 : 45);
-                if (filter == i)
-                {
-                    Ui.Fill(g, Hue, num3 + 12, 122, num4 - 24, 2, 1);
-                }
-                Ui.T(g, array[i], num3, 94, num4, 28, 13, (filter == i) ? Hue : Ui.lite, filter == i, 1);
-                Add("filter" + i, num3, 94, num4, 28);
-                num3 += num4 + 2;
-            }
-            bool flag = onlyDay != "";
-            int num5 = (flag ? Math.Min(W - num3 - 15, 93) : Math.Min(75, W - num3 - 15));
-            if (flag || hover == "date")
-            {
-                Ui.Fill(g, Ui.hover, W - num5 - 15, 94, num5, 28, 8);
-            }
-            Ui.Sym(g, "\ue787", W - num5 - 14, 94, 24, 28, 13, flag ? Hue : Ui.dim);
-            Ui.T(g, flag ? onlyDay.Substring(5).Replace('-', '/') : "日期", W - num5 + 9, 94, num5 - 26, 28, 12, flag ? Hue : Ui.lite, true, 1);
-            Add("date", W - num5 - 15, 94, num5, 28, flag ? onlyDay : "选择日期");
-            Ui.Fill(g, Ui.line, 16, 129, W - 32, 1);
+            bool hasDate=onlyDay!="";
+            int dw=hasDate?96:83,dx=W-16-dw;
+            Ui.Fill(g,hasDate?Color.FromArgb(61,76,215,182):
+                hover=="date"?Ui.hover:Color.FromArgb(48,9,22,31),dx,99,dw,32,11);
+            if(hasDate)Ui.Border(g,Color.FromArgb(118,157,247,222),dx,99,dw,32,11);
+            Ui.Sym(g,"\ue787",dx+6,99,19,32,14,hasDate?Hue:Ui.lite);
+            Ui.T(g,hasDate?onlyDay.Substring(5).Replace('-','/'):"日期",dx+28,99,dw-48,32,12,hasDate?Hue:Ui.white,true,1);
+            Add("date",dx,99,dw-(hasDate?22:0),32,hasDate?onlyDay:"筛选日期");
+            Ui.Sym(g,hasDate?"\ue711":"\ue70d",dx+dw-23,99,18,32,10,hover=="undate"?Ui.white:Ui.lite);
+            if(hasDate)Add("undate",dx+dw-23,99,23,32,"清除日期筛选");
+            Ui.Fill(g,Ui.line,17,140,W-34,1);
             List<Entry> list = CurrentEntries();
             if (list.Count == 0)
             {
@@ -898,7 +905,11 @@ namespace Shige
                     if (num7 + 38 > YBody)
                     {
                         bool flag2 = item3.Day == Entry.Today();
-                        Ui.T(g, DateLabel(item3), 20, num7, W - 60, 38, 13, flag2 ? Hue : Ui.lite, true);
+                        string label=DateLabel(item3);
+                        int width=Math.Min(W-82,Ui.D((int)Math.Ceiling(g.MeasureString(label,Ui.F(13,true)).Width))+5);
+                        Ui.Fill(g,flag2?Hue:Color.FromArgb(160,192,221,224),21,num7+12,3,15,2);
+                        Ui.T(g,label,32,num7,width,38,13,flag2?Hue:Ui.white,true);
+                        Ui.Fill(g,Color.FromArgb(39,236,253,255),35+width,num7+19,W-width-90,1);
                         string text3 = "day:" + item3.Day;
                         Ui.Sym(g, "\ue710", W - 49, num7, 29, 38, 13, (hover == text3) ? Hue : Ui.dim);
                         RowHit(text3, W - 49, num7 + 4, 29, 30, "在这天添加记录");
@@ -948,12 +959,13 @@ namespace Shige
             {
                 if (e.Done)
                 {
-                    Ui.Fill(g, Hue, 26, y + 11, 17, 17, 6);
+                    Ui.Fill(g, PopupStyle.Mint, 26, y + 10, 18, 18, 6);
                     Ui.Sym(g, "\ue73e", 26, y + 11, 17, 17, 11, Ui.ink);
                 }
                 else
                 {
-                    Ui.Border(g, (hover == text2) ? Hue : Ui.dim, 26, y + 11, 16, 16, 5);
+                    Ui.Fill(g,Color.FromArgb(55,12,32,44),26,y+10,18,18,6);
+                    Ui.Border(g, (hover == text2) ? Hue : Ui.lite, 26, y + 10, 18, 18, 6);
                 }
                 RowHit(text2, 15, y, 36, h - 4, e.Done ? "恢复待办" : "标为完成");
                 string[] array = e.Body.Split(new char[1] { '\n' }, 2);
@@ -975,43 +987,18 @@ namespace Shige
                 Ui.Sym(g, "\ue70b", 20, y + 9, 28, 21, 15, Ui.hues[1]);
                 Ui.T(g, text4, 54, y + 10, W - 105, 43, 14, Ui.white, false, 0, false, true);
             }
-            Ui.Sym(g, "\ue712", W - 48, y, 29, h - 4, 13, (hover == text3) ? Hue : Ui.dim);
+            if(hover==text || hover==text2 || hover==text3)Ui.Sym(g, "\ue712", W - 48, y, 29, h - 4, 13, (hover == text3) ? Hue : Ui.dim);
             RowHit(text3, W - 49, y, 33, h - 4, "记录选项");
         }
 
         private void DateMenu()
         {
-            ContextMenuStrip menu = Ui.Menu();
-            Ui.Option(menu, "所有日期", delegate
-            {
-                PickDate("");
-            });
-            Ui.Option(menu, "今天", delegate
-            {
-                PickDate(Entry.Today());
-            });
-            Ui.Option(menu, "明天", delegate
-            {
-                PickDate(Entry.Key(DateTime.Today.AddDays(1.0)));
-            });
-            MonthCalendar monthCalendar = new MonthCalendar();
-            monthCalendar.MaxSelectionCount = 1;
-            monthCalendar.ShowToday = false;
-            MonthCalendar monthCalendar2 = monthCalendar;
-            DateTime result;
-            if (DateTime.TryParse(onlyDay, out result))
-            {
-                monthCalendar2.SetDate(result);
-            }
-            DateTime[] boldedDates = App.Model.Entries.Select((Entry e) => e.Date()).Distinct().ToArray();
-            monthCalendar2.BoldedDates = boldedDates;
-            monthCalendar2.DateSelected += delegate(object s, DateRangeEventArgs e)
-            {
-                PickDate(Entry.Key(e.Start));
-                menu.Close();
-            };
-            menu.Items.Add(new ToolStripControlHost(monthCalendar2));
-            Ui.Popup(menu, Cursor.Position);
+            var button=hits.FirstOrDefault(h=>h.Key=="date");
+            if(button==null) return;
+            var bounds=RectangleToScreen(PopupStyle.LogicalBounds(button.Bounds));
+            CalendarFlyout.Toggle(this,bounds,onlyDay,true,App.Model.Entries.Select(e=>e.Day),
+                PickDate,delegate{ if(!IsDisposed){App.TrackSelection(); Invalidate();} });
+            App.TrackSelection();
         }
 
         internal void PickDate(string date)
@@ -1063,7 +1050,7 @@ namespace Shige
                 onlyDay = (App.Model.Entries.Any((Entry entry) => string.CompareOrdinal(entry.Day, copy.Day) > 0) ? copy.Day : "");
             }
             Apply();
-            if (!base.Visible && !App.Testing)
+            if (!base.Visible && !Z.Hidden && !App.Testing)
             {
                 Show();
             }
@@ -1113,9 +1100,9 @@ namespace Shige
 
         private void ActionPill(Graphics g, string key, string text, int x, int y, int w, int h, bool active)
         {
-            Color color = (active ? Hue : ((hover == key) ? Ui.line : Ui.hover));
+            Color color = active ? (hover==key?Ui.C(0xB8FFEA):PopupStyle.Mint) : (hover==key?Ui.hover:Color.FromArgb(40,236,255,255));
             Ui.Fill(g, color, x, y, w, h, 9);
-            Ui.T(g, text, x + 2, y, w - 4, h, 13, active ? Ui.ink : Ui.white, true, 1);
+            Ui.T(g, text, x + 2, y, w - 4, h, 13, active ? PopupStyle.PenInk : Ui.white, true, 1);
             Add(key, x, y, w, h);
         }
 
@@ -1127,6 +1114,10 @@ namespace Shige
             }
             Add("drag", 0, 0, W, 48, Z.Locked ? "布局已锁定" : "拖动调整位置，双击折叠");
             int num = W - 39;
+            if(hover=="close")Ui.Fill(g,Color.FromArgb(154,210,62,71),num,9,30,30,9);
+            Ui.Sym(g,"\ue711",num,9,30,30,13,hover=="close"?Ui.white:Ui.lite);
+            Add("close",num,8,31,32,"关闭此面板 · 托盘菜单可恢复");
+            num -= 32;
             Glyph(g, "menu", "\ue712", num, 9, "更多操作");
             num -= 32;
             if (Journal)
@@ -1146,7 +1137,7 @@ namespace Shige
                 num -= 32;
                 Glyph(g, "search", "\ue721", num, 9, "搜索本区   Ctrl + F");
             }
-            if (W >= 310)
+            if (W >= 312 && (!Journal || W >= 366))
             {
                 num -= 32;
                 Glyph(g, "lock", Z.Locked ? "\ue72e" : "\ue785", num, 9, Z.Locked ? "解锁布局" : "锁定布局", Z.Locked ? Hue : Ui.dim);
@@ -1594,6 +1585,7 @@ namespace Shige
             ThreadPool.QueueUserWorkItem(delegate
             {
                 FileList result = FileList.Scan(path);
+                result.Paths = Z.OrderPaths(result.Paths);
                 try
                 {
                     if (!base.IsDisposed)
@@ -1609,6 +1601,7 @@ namespace Shige
                                 if(same && watcher!=null)return;
                                 listing=result;
                                 if(chosen.Count!=0)chosen.IntersectWith(result.Paths);
+                                App.TrackSelection();
                                 if (watcher == null && result.Error == "")
                                 {
                                     try
@@ -1668,66 +1661,12 @@ namespace Shige
             Z.Fold = false;
             queryOpen = true;
             Apply();
-            Form box = new Form
-            {
-                StartPosition = FormStartPosition.Manual,
-                FormBorderStyle = FormBorderStyle.FixedToolWindow,
-                ShowInTaskbar = false,
-                Text = (Journal ? "搜索日记和待办" : "搜索分区"),
-                BackColor = Color.White,
-                ClientSize = Ui.Size(Math.Max(244, W - 40), 42)
-            };
-            try
-            {
-                Point location = Desired().Location;
-                box.Location = new Point(location.X + Ui.P(15f), location.Y + Ui.P(Journal ? 54 : 46));
-                TextBox input = new TextBox
-                {
-                    Font = Ui.F(15),
-                    Text = Search,
-                    MaxLength = 250,
-                    BorderStyle = BorderStyle.None,
-                    Bounds = Ui.R(12, 10, Math.Max(220, W - 64), 24)
-                };
-                input.TextChanged += delegate
-                {
-                    Search = input.Text;
-                };
-                input.KeyDown += delegate(object s, KeyEventArgs k)
-                {
-                    if (k.KeyCode == Keys.Return || k.KeyCode == Keys.Escape)
-                    {
-                        if (k.KeyCode == Keys.Escape)
-                        {
-                            Search = "";
-                        }
-                        k.SuppressKeyPress = true;
-                        box.Close();
-                    }
-                };
-                box.Controls.Add(input);
-                box.Shown += delegate
-                {
-                    input.Focus();
-                    input.SelectAll();
-                };
-                box.Deactivate += delegate
-                {
-                    if (!box.IsDisposed)
-                    {
-                        box.Close();
-                    }
-                };
-                box.ShowDialog();
-            }
-            finally
-            {
-                if (box != null)
-                {
-                    ((IDisposable)box).Dispose();
-                }
-            }
-            HideSearch();
+            var field=hits.FirstOrDefault(t=>t.Key=="search" && t.Bounds.Y>=46);
+            var anchor=RectangleToScreen(field==null?Ui.R(15,54,W-30,32):PopupStyle.LogicalBounds(field.Bounds));
+            var box=new SearchWindow(this,anchor);
+            box.FormClosed+=delegate{if(!IsDisposed)HideSearch();};
+            box.Show();
+            box.Activate();
         }
 
         protected override void OnMouseWheel(MouseEventArgs e)
@@ -1739,6 +1678,7 @@ namespace Shige
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            BeginPointer(Logical(e.Location),e.Button,(ModifierKeys & Keys.Control)!=0);
             if (e.Button == MouseButtons.Left)
             {
                 Point pt = Logical(e.Location);
@@ -1752,7 +1692,7 @@ namespace Shige
                 sizing = pressed == "resize" && !Z.Locked;
                 scrolling = pressed == "thumb";
                 dragFile = (pressed.StartsWith("f:") ? pressed.Substring(2) : "");
-                if(!Journal)StartSelection(pt);
+                if(!Journal){StartSelection(pt);App.TrackSelection();}
                 if (moving || sizing || scrolling || drawingBox || dragFile!="")
                 {
                     base.Capture = true;
@@ -1827,7 +1767,7 @@ namespace Shige
             base.OnMouseUp(e);
             Point pt = Logical(e.Location);
             string text = KeyAt(pt);
-            if(drawingBox&&e.Button==MouseButtons.Left){drawingBox=false;boxRect=Rectangle.Empty;Capture=false;Invalidate();return;}
+            if(drawingBox&&e.Button==MouseButtons.Left){drawingBox=false;boxRect=Rectangle.Empty;Capture=false;keep=null;App.TrackSelection();Invalidate();return;}
             if(dragFile!=""&&e.Button==MouseButtons.Left&&ModifierKeys==Keys.None&&chosen.Count>1){
                 chosen.Clear();chosen.Add(dragFile);Invalidate();
             }
@@ -1878,6 +1818,7 @@ namespace Shige
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if(!Journal&&!query.Focused&&FileKeys(keyData))return true;
+            if(keyData==(Keys.Alt|Keys.F4) && !Loose){App.ClosePanel(this);return true;}
             if (keyData == (Keys.F | Keys.Control))
             {
                 FindText();
@@ -1901,7 +1842,7 @@ namespace Shige
             if (e.CloseReason == CloseReason.UserClosing && !App.Exiting && !App.Testing)
             {
                 e.Cancel = true;
-                Hide();
+                App.ClosePanel(this);
             }
             base.OnFormClosing(e);
         }
