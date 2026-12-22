@@ -36,6 +36,21 @@
 
 点面板内的搜索框，或按 Ctrl + F，输入时即时筛选。点到其他位置或按 Enter 会保留结果并结束输入。输入时按 Esc 或点框内的 × 即可清空搜索。点菜单外的桌面、其他面板或应用窗口，主菜单和子菜单会一起收起。
 
+![原位输入示意，使用虚构内容](assets/search.png)
+
+## 桌面显示与通知图标
+
+- **双击桌面空白处**可临时隐藏分区和散放图标，再次双击恢复。右键拾格通知图标，打开「双击桌面空白处」，可改成仅隐藏散放图标或关闭此功能。隐藏期间也能从设置中选择「恢复桌面图标」。图标坐标和手动关闭的面板状态都会保留。
+- 使用 Win + D 或点击任务栏的「显示桌面」后，拾格检查分区层级，恢复被图标层挡住的面板。手动关闭或临时隐藏的面板维持原状态。
+- 通知图标默认显示。选择「隐藏通知图标，改用桌面右键」后，可在桌面空白处点右键，选「拾格设置」。Windows 11 上可能需要打开「显示更多选项」。选择「恢复通知图标」可切回。此菜单仅写入当前用户的注册表，正常退出时移除。
+- 面板「…」里的「拾格设置与退出」和命令行参数 `--settings` 也能打开设置。
+
+## 版本更新
+
+拾格默认每天检查一次 GitHub 正式版。首次自动检查延后一分钟。发现新版时会发出通知，点击通知或设置中的「安装更新」后下载、校验并重启拾格。隐藏通知图标时，可从首页面板的「新版」按钮或设置中安装。编辑窗口打开时，安装会暂停，完成编辑后可重新点击安装。
+
+在「版本与更新」中可以手动检查，或关闭「每日检查更新」。自动检查通过 HTTPS 读取官方 [SHA256SUMS.txt](https://github.com/ZouYan93/ShigeDesk/releases/latest/download/SHA256SUMS.txt)，仅发送普通网络请求。更新器只替换三个运行文件，程序目录需要当前用户有写入权限。SHA-256 用于核对文件完整性，发行包未做数字签名。
+
 ## 面板管理
 
 - **关闭一个面板**　点击右上角的 ×。保留原位置、大小和内容，下次启动仍保持关闭。
@@ -87,9 +102,9 @@
 
 ## 数据与卸载
 
-日记、待办、路径与布局以本地明文保存在 `%LOCALAPPDATA%\ShigeDesk`。主文件为 `desk.json`，上一版保存在 `desk.json.bak`。备份时请退出拾格并复制整个数据目录。程序没有云同步或遥测模块。文件选区、搜索输入、菜单或面板日期选择器处于活动状态时，拾格通过 Windows 原始输入通知判断外部鼠标点击。这些交互结束后会注销该通知，点击信息仅用于界面状态判断。
+日记、待办、路径与布局以本地明文保存在 `%LOCALAPPDATA%\ShigeDesk`。主文件为 `desk.json`，上一版保存在 `desk.json.bak`。备份时请退出拾格并复制整个数据目录。程序没有云同步或遥测模块。拾格按需使用 Windows 原始输入通知，判断选区、搜索框、菜单和日期选择器外的点击。开启空白处双击功能时，在桌面活动或图标临时隐藏期间也会使用该通知。点击信息仅用于本地界面状态判断，未写入文件。
 
-升级时请从托盘退出，替换三个运行文件后启动。卸载时关闭“登录后启动拾格”，退出程序后移除程序目录。数据目录单独保留。提交问题时请遮盖个人文件名、路径和日记内容。
+手动升级时请从设置退出，替换三个运行文件后启动。卸载时关闭“登录后启动拾格”，退出程序后移除程序目录。数据目录单独保留。提交问题时请遮盖个人文件名、路径和日记内容。
 
 ## 从源码构建
 
@@ -100,7 +115,7 @@
 .\build.cmd test
 ```
 
-产物位于 `release\`。测试需要有 Explorer 的交互式 Windows 会话，在临时目录验证文件复制、移动与重名处理，并读取桌面网格。测试程序使用独立配置，未对真实桌面执行拖动。运行 `.\build.cmd windows` 可额外验证窗口失焦、日期选择和编辑取消。此测试还会在 100%、125%、150%、200% 缩放下检查按钮背景与菜单尺寸，并短暂打开屏幕外的透明测试窗。发布时仅使用三个运行文件，排除测试程序。
+产物位于 `release\`。测试需要有 Explorer 的交互式 Windows 会话，在临时目录验证文件复制、移动与重名处理，并读取桌面网格。测试程序使用独立配置，未对真实桌面执行拖动。运行 `.\build.cmd windows` 可额外验证窗口失焦、日期选择和编辑取消。此测试还会在 100%、125%、150%、200% 缩放下检查按钮背景与菜单尺寸，并用独立窗口模拟图标遮挡与恢复。功能测试会在临时目录验证升级和回滚，在当前用户的独立测试项验证右键命令，结束时清理。发布时仅使用三个运行文件，排除测试程序。
 
 | 源码 | 职责 |
 | --- | --- |
@@ -108,7 +123,9 @@
 | `src/Files.cs`、`src/FolderView.cpp` | 多选、拖放预览、文件操作、Shell 桌面视图 |
 | `src/NativeDesk.cs`、`src/Restore.c` | 图标位置、显示区域及异常退出恢复 |
 | `src/Workspace.cs`、`src/Store.cs` | 搜索、Markdown 导出与本地保存 |
-| `src/Dismissal.cs` | 选区与外部点击 |
+| `src/Dismissal.cs`、`src/DesktopVisibility.cs` | 外部点击、桌面层级及临时隐藏 |
+| `src/SettingsEntry.cs` | 当前用户的桌面设置菜单 |
+| `src/UpdateChecks.cs`、`src/UpdatePackage.cs` | 检查版本、校验、替换和回滚 |
 | `src/MonthView.cs`、`src/DeskMenu.cs` | 每日事项、翻月、当月导出范围及菜单样式 |
 | `src/CalendarFlyout.cs`、`src/Editor.cs`、`src/InlineSearch.cs` | 月历、随手记与搜索 |
 | `verify/Check.cs`、`verify/WindowCheck.cs` | 功能测试和窗口交互测试 |
@@ -116,6 +133,10 @@
 ## 参考资料
 
 桌面窗口管理的设计参考了 [Rainmeter](https://github.com/rainmeter/rainmeter/blob/master/Library/Skin.cpp)、[PecoFence](https://github.com/DayuanJiang/PecoFence/blob/0f8f73ee54eeeb8d323729e627d461e1d4c7e0ad/crates/platform/src/desktop.rs)、[DeskBox](https://github.com/Tianyu199509/DeskBox/blob/e9185f35ac2e4dd3f5a1145c274aa07eca0e4335/src/DeskBox/Services/DesktopLayerBeddingPolicy.cs) 和 [zsdesk](https://github.com/qiu7824/zsdesk/blob/4b637041618352e26679d19ed2a4c84661e8fbc4/crates/zsdesk-app/src/desktop/host.rs)。Windows 开发文档见 [IFolderView2](https://learn.microsoft.com/windows/win32/api/shobjidl_core/nn-shobjidl_core-ifolderview2) 和 [IDragSourceHelper](https://learn.microsoft.com/windows/win32/api/shobjidl_core/nn-shobjidl_core-idragsourcehelper)。
+
+## 发行包约定
+
+正式发行版标签形如 `v1.6.0`。将三个运行文件、LICENSE 和使用说明放进 ZIP 根目录下的 `ShigeDesk/` 文件夹。发布 `ShigeDesk-v1.6.0-windows-x64.zip` 和 `SHA256SUMS.txt` 时，使用对应的版本号。校验文件仅一行，由 64 位小写十六进制 SHA-256 值、两个半角空格和 ZIP 文件名组成，使用无 BOM 的 ASCII 或 UTF-8。将正式版设为 Latest，并提供同一标签的完整源码。自行分发修改版时，请更改 `UpdatePackage.cs` 中的发布地址或关闭更新。
 
 ## 许可证
 

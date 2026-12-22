@@ -113,8 +113,9 @@ namespace Shige
             {
                 Icon = trayIcon,
                 Text = "拾格  ·  双击显示面板，右键打开菜单",
-                Visible = true
+                Visible = false
             };
+            SetTrayStartup();
             tray.MouseDoubleClick += delegate(object s, MouseEventArgs e)
             {
                 if (e.Button == MouseButtons.Left)
@@ -147,6 +148,8 @@ namespace Shige
             {
                 Ui.Warn("已从上次保存的备份恢复。原始文件保存在数据目录。");
             }
+            StartDesktopEvents();
+            StartUpdates();
             newDay = new System.Windows.Forms.Timer();
             newDay.Tick += delegate
             {
@@ -174,7 +177,8 @@ namespace Shige
                 }
             };
             ready.Start();
-            if (!hot || !showHot)
+            if(Environment.GetCommandLineArgs().Contains("--settings"))ShowMenu();
+            if ((!hot || !showHot) && tray.Visible)
             {
                 tray.ShowBalloonTip(3500, "拾格", "部分快捷键已被占用，可从托盘打开。", ToolTipIcon.Info);
             }
@@ -268,6 +272,8 @@ namespace Shige
                 active.Activate();
                 return;
             }
+            if(id==6){ShowMenu();return;}
+            if(id==3 || id==4)EndTemporaryHide();
             if (id == 1)
             {
                 Journal.NewEntry(Model.PreferTask, Entry.Today());
@@ -315,6 +321,7 @@ namespace Shige
 
         internal void AddZone(bool map, string path)
         {
+            EndTemporaryHide();panelsHidden=false;
             string text;
             if (map)
             {
@@ -384,6 +391,7 @@ namespace Shige
         internal void ReopenPanel(Tile tile)
         {
             if (tile.Loose || tile.IsDisposed) return;
+            EndTemporaryHide();panelsHidden=false;
             tile.Z.Hidden=false;
             if(!Testing){
                 if(Model.Desktop && Tiles.Any(t=>t.Loose && !t.Visible)){
@@ -401,6 +409,7 @@ namespace Shige
 
         internal void RestoreAll()
         {
+            EndTemporaryHide();panelsHidden=false;
             if (Tiles.Any(t=>t.Z.Hidden)) {
                 foreach(var t in Tiles)t.Z.Hidden=false;
                 Save();
@@ -455,6 +464,7 @@ namespace Shige
 
         private void SetDesktop(bool value)
         {
+            EndTemporaryHide();panelsHidden=false;
             StopProbe();
             Mask(false);
             IntPtr intPtr = (value ? Shell.Desk() : IntPtr.Zero);
@@ -469,7 +479,7 @@ namespace Shige
                 {
                     tile.Show();
                 }
-                if (tile.host == intPtr)
+                if (tile.host == intPtr && Shell.HasParent(tile.Handle,intPtr))
                 {
                     tile.Apply();
                     Shell.FreshLayer(tile.Handle);
@@ -523,6 +533,7 @@ namespace Shige
 
         private void Arrange()
         {
+            EndTemporaryHide();
             if (!Ui.Ask("按屏幕尺寸重新排列全部分区？这会重设各区的位置和大小。"))
             {
                 return;
@@ -585,7 +596,10 @@ namespace Shige
                 }
                 contextMenuStrip.Items.Add(reopen);
             }
-            Ui.Option(contextMenuStrip, "暂时隐藏面板", HideAll);
+            if(panelsHidden)Ui.Option(contextMenuStrip,"恢复面板",RestoreAll);
+            else Ui.Option(contextMenuStrip, "暂时隐藏面板", HideAll);
+            VisibilityMenu(contextMenuStrip);
+            Ui.Option(contextMenuStrip,settingsOnDesktop?"恢复通知图标":"隐藏通知图标，改用桌面右键",ToggleTray);
             Ui.Option(contextMenuStrip, (LoginEnabled() ? "✓  " : "    ") + "登录后启动拾格", ToggleLogin);
             contextMenuStrip.Items.Add(new ToolStripSeparator());
             Ui.Option(contextMenuStrip, "新建分区", delegate
@@ -630,9 +644,10 @@ namespace Shige
             {
                 Shell.Open(Data.Dir);
             });
+            UpdateOptions(contextMenuStrip);
             Ui.Option(contextMenuStrip, "使用帮助", delegate
             {
-                Ui.Warn("拾格  1.5.1  ·  GPL-3.0-only\r\nCopyright (C) 2026 ZouYan93\r\nhttps://github.com/ZouYan93/ShigeDesk\r\n\r\n双击标题折叠，右上角 × 关闭当前面板。\r\n托盘菜单可恢复已关闭的面板，Ctrl + Alt + 空格全部唤回。\r\n从图标间隙拖出蓝框多选，Ctrl 加选，拖到另一分区可调整分组。\r\n拖入映射文件夹默认复制，按 Shift 移动。F5 刷新。\r\n日记标题栏切换列表或月历，月历按天展示待办。\r\n用 ‹ › 或 PageUp / PageDown 翻月，点日期查看，双击添加。\r\n点击文字编辑记录，勾选方框完成待办。\r\nCtrl + F 搜索，Ctrl + Enter 保存。\r\n\r\n数据目录\r\n" + Data.Dir);
+                Ui.Warn("拾格  1.6.0  ·  GPL-3.0-only\r\nCopyright (C) 2026 ZouYan93\r\nhttps://github.com/ZouYan93/ShigeDesk\r\n\r\n双击标题折叠，右上角 × 关闭当前面板。\r\n托盘菜单可恢复已关闭的面板，Ctrl + Alt + 空格全部唤回。\r\n从图标间隙拖出蓝框多选，Ctrl 加选，拖到另一分区可调整分组。\r\n拖入映射文件夹默认复制，按 Shift 移动。F5 刷新。\r\n日记标题栏切换列表或月历，月历按天展示待办。\r\n用 ‹ › 或 PageUp / PageDown 翻月，点日期查看，双击添加。\r\n双击桌面空白处临时隐藏或恢复图标。\r\n隐藏通知图标后，从桌面右键菜单打开拾格设置。\r\n点击文字编辑记录，勾选方框完成待办。\r\nCtrl + F 搜索，Ctrl + Enter 保存。\r\n\r\n数据目录\r\n" + Data.Dir);
             });
             Ui.Option(contextMenuStrip, "退出拾格", delegate
             {
@@ -660,6 +675,9 @@ namespace Shige
             {
                 disposed = true;
                 Exiting = true;
+                updateTimer.Dispose();
+                StopDesktopEvents();
+                EndTemporaryHide();
                 StopProbe();
                 Mask(false);
                 if (newDay != null)
@@ -679,6 +697,7 @@ namespace Shige
                 {
                     Shell.UnregisterHotKey(listener.Handle, 2);
                 }
+                if(settingsOnDesktop)SettingsEntry.Enable(false);
                 if (tray != null)
                 {
                     tray.Visible = false;
@@ -713,7 +732,9 @@ namespace Shige
         [STAThread]
         private static void Main()
         {
-            if (Environment.GetCommandLineArgs().Contains("--shutdown"))
+            var args=Environment.GetCommandLineArgs();
+            if(args.Length>1 && args[1]=="--finish-update"){UpdatePackage.Finish(args);return;}
+            if (args.Contains("--shutdown"))
             {
                 Shell.Notify(Bridge.Stop);
                 return;
@@ -723,9 +744,10 @@ namespace Shige
             {
                 if (!createdNew)
                 {
-                    Shell.Notify(Bridge.Restore);
+                    Shell.Notify(Environment.GetCommandLineArgs().Contains("--settings")?Bridge.Settings:Bridge.Restore);
                     return;
                 }
+                UpdatePackage.CleanupLater(args);
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 using (Graphics graphics = Graphics.FromHwnd(IntPtr.Zero))
@@ -772,7 +794,7 @@ namespace Shige
 
         private void StartProbe()
         {
-            if (Testing || Exiting)
+            if (Testing || Exiting || temporarilyHidden || panelsHidden)
             {
                 return;
             }
@@ -783,7 +805,7 @@ namespace Shige
             probe.Tick += CheckScreen;
             callback = delegate
             {
-                if (!Exiting && Model.Desktop && !probe.Enabled && !verified && Tiles.Any((Tile t) => t.Visible))
+                if (!Exiting && !temporarilyHidden && !panelsHidden && Model.Desktop && !probe.Enabled && !verified && Tiles.Any((Tile t) => t.Visible))
                 {
                     attempt = 0;
                     probe.Interval = 360;
@@ -827,8 +849,10 @@ namespace Shige
             {
                 if (++retries > 2)
                 {
+                    // Do not persist a switch to floating mode during a shell animation.
                     Mask(false);
-                    SetDesktop(false);
+                    lastMatches=text;
+                    NoteStatus();
                     return;
                 }
                 foreach (Tile tile in Tiles)
@@ -870,6 +894,7 @@ namespace Shige
 
         internal void HideAll()
         {
+            panelsHidden=true;EndTemporaryHide();
             ClearElsewhere(null);
             StopProbe();
             Mask(false);

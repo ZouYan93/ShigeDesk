@@ -24,6 +24,14 @@ namespace Shige
 
         public bool Desktop { get; set; }
 
+        public int BlankClickMode { get; set; }
+
+        public bool HideTray { get; set; }
+
+        public long LastCheckUtc { get; set; }
+
+        public bool CheckUpdates { get; set; }
+
         public bool PreferTask { get; set; }
 
         public List<Zone> Zones { get; set; }
@@ -35,6 +43,8 @@ namespace Shige
         public Workspace()
         {
             Version = 1;
+            BlankClickMode=1;
+            CheckUpdates=true;
             Opacity = 45;
             Glass = true;
             PreferTask = true;

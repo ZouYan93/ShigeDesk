@@ -11,7 +11,7 @@ if not exist "%CSC%" (
 )
 where gcc.exe >nul 2>&1 || (echo Add MinGW-w64 gcc and g++ to PATH. & exit /b 1)
 where g++.exe >nul 2>&1 || (echo Add MinGW-w64 gcc and g++ to PATH. & exit /b 1)
-set "COMMON=/nologo /utf8output /codepage:65001 /r:System.Web.Extensions.dll /platform:x64 /optimize+ /win32manifest:src\app.manifest /win32icon:src\app.ico"
+set "COMMON=/nologo /utf8output /codepage:65001 /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /platform:x64 /optimize+ /win32manifest:src\app.manifest /win32icon:src\app.ico"
 g++.exe -std=c++17 -m64 -O2 -shared -s -static -o release\ShigeShell.dll src\FolderView.cpp -luuid -lole32 -lshell32 -luser32 -lgdi32 || exit /b 1
 gcc.exe -m64 -Os -mwindows -s -o release\ShigeIconRestore.exe src\Restore.c -lshell32 -luser32 || exit /b 1
 "%CSC%" %COMMON% /target:winexe "/out:release\拾格.exe" src\*.cs || exit /b 1

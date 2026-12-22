@@ -209,6 +209,32 @@ namespace Shige
             return IntPtr.Zero;
         }
 
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h,int show);
+        [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h,int cmd);
+
+        internal static bool HasParent(IntPtr h,IntPtr parent){return GetParent(h)==parent;}
+        internal static bool RestoreLayer(IntPtr h,IntPtr parent,Rectangle rect)
+        {
+            if(h==IntPtr.Zero || !IsWindow(h))return false;
+            bool hidden=IsIconic(h) || !IsWindowVisible(h);
+            if(hidden)ShowWindow(h,4); // SW_SHOWNOACTIVATE
+            if(parent==IntPtr.Zero){
+                // Independent windows can be sent behind the shell on Win+D.
+                SetWindowPos(h,IntPtr.Zero,0,0,0,0,0x13);
+                return hidden;
+            }
+            // Only change the order among siblings in Explorer. Leave other apps alone.
+            bool behind=false;
+            var list=ListOn(parent);
+            int guard=0;
+            for(var above=GetWindow(h,3);above!=IntPtr.Zero && guard++<256;above=GetWindow(above,3)){
+                if(above==list){behind=true;break;}
+            }
+            if(hidden || behind)Move(h,parent,rect,true);
+            return hidden || behind;
+        }
+
         public static bool Attach(IntPtr h, IntPtr dest, Rectangle rect)
         {
             int windowLong = GetWindowLong(h, -16);

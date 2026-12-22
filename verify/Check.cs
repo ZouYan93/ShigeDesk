@@ -181,6 +181,91 @@ internal static class Check {
         n++;Console.WriteLine("PASS "+title);
     }
     static void Pump(int ms){var sw=Stopwatch.StartNew();while(sw.ElapsedMilliseconds<ms){Application.DoEvents();Thread.Sleep(12);}}
+    static void VisibilityChecks(){
+        var clicks=new DoublePress();
+        var here=new Point(150,104);
+        Yes("single press is inert",!clicks.Press(here,10));
+        Yes("ignore distant and slow presses",!clicks.Press(new Point(520,520),40) &&
+            !clicks.Press(new Point(520,520),SystemInformation.DoubleClickTime+120));
+        clicks.Reset();
+        Yes("one gesture per pair",!clicks.Press(here,200) && clicks.Press(here,240) && !clicks.Press(here,260));
+        var cells=NativeDesk.IconCells(new[]{new Point(30,8),new Point(30,106)},new Point(76,98));
+        Yes("native labels excluded from blank desktop gesture",cells[0].Contains(47,75) &&
+            cells[1].Contains(20,173) && !cells.Any(r=>r.Contains(90,180)));
+        var zone=new Zone();
+        Yes("show desktop restores floating and attached panes",DeskApp.ShouldRestore(zone,true,false,false) &&
+            DeskApp.ShouldRestore(zone,false,false,false));
+        Yes("show desktop respects hidden and temporary states",!DeskApp.ShouldRestore(zone,true,true,false) &&
+            !DeskApp.ShouldRestore(zone,true,false,true) &&
+            !DeskApp.ShouldRestore(new Zone{Hidden=true},true,false,false) &&
+            !DeskApp.ShouldRestore(new Zone{Kind="loose"},false,false,false));
+    }
+
+    static void SettingsChecks(){
+        string name=@"Software\ShigeDesk-Test-"+Guid.NewGuid().ToString("N");
+        string exe=Path.Combine(Path.GetTempPath(),"example folder","拾格.exe");
+        var root=Microsoft.Win32.Registry.CurrentUser;
+        try{
+            Yes("settings menu registered in a temporary test key",SettingsEntry.Set(root,name,exe,true));
+            using(var cmd=root.OpenSubKey(name+@"\command"))
+                Yes("quoted settings action",cmd!=null && (string)cmd.GetValue("")=="\""+exe+"\" --settings");
+            Yes("preserve another installation's menu",!SettingsEntry.Set(root,name,exe+".other",false));
+            Yes("remove own settings entry",SettingsEntry.Set(root,name,exe,false) && root.OpenSubKey(name)==null);
+        }finally{
+            if(root.OpenSubKey(name)!=null)SettingsEntry.Set(root,name,exe,false);
+        }
+    }
+
+    static void PackageChecks(string dir){
+        var now=DateTime.UtcNow.Ticks;
+        Yes("daily checks start after launch and respect last run",DeskApp.NextCheck(0,now)==60000 &&
+            DeskApp.NextCheck(now,now)==86400000 && DeskApp.NextCheck(now-TimeSpan.TicksPerDay,now)==60000);
+        string sha=new string('a',64);
+        string manifest=sha+"  ShigeDesk-v2.0.0-windows-x64.zip\n";
+        var info=UpdatePackage.Parse(manifest,new Version(1,0,0,0));
+        Yes("new stable package has fixed release path",info.Version.ToString()=="2.0.0" &&
+            info.Url=="https://github.com/ZouYan93/ShigeDesk/releases/download/v2.0.0/ShigeDesk-v2.0.0-windows-x64.zip");
+        Yes("skip same and older builds",UpdatePackage.Parse(manifest,new Version(2,0,0,0))==null &&
+            UpdatePackage.Parse(manifest,new Version(3,0,0,0))==null);
+        int invalid=0;
+        foreach(string sample in new[]{manifest.Replace("v2.","../v2."),manifest.Replace("2.0.0","2.0.0-rc1"),"invalid",manifest+manifest}){
+            try{UpdatePackage.Parse(sample,new Version(1,0));}catch(InvalidDataException){invalid++;}
+        }
+        Yes("reject malformed and prerelease checksums",invalid==4);
+
+        var run=Path.Combine(dir,"run");
+        var stage=Path.Combine(dir,"stage");
+        Directory.CreateDirectory(run);Directory.CreateDirectory(stage);
+        string[] files={"拾格.exe","ShigeShell.dll","ShigeIconRestore.exe"};
+        foreach(string f in files)File.WriteAllText(Path.Combine(run,f),"old");
+        File.WriteAllText(Path.Combine(run,"desk.json"),"preserve me");
+        byte[] payload;
+        using(var stream=new MemoryStream()){
+            using(var zip=new System.IO.Compression.ZipArchive(stream,System.IO.Compression.ZipArchiveMode.Create,true)){
+                foreach(string f in files){
+                    using(var output=zip.CreateEntry("ShigeDesk/"+f).Open())
+                    using(var input=File.OpenRead(Path.Combine(Application.StartupPath,f)))input.CopyTo(output);
+                }
+                zip.CreateEntry("../unwanted.txt");
+            }
+            payload=stream.ToArray();
+        }
+        bool rejected=false;
+        try{UpdatePackage.Extract(payload,sha,UpdatePackage.Current,stage);}catch(InvalidDataException){rejected=true;}
+        Yes("digest mismatch leaves staging empty",rejected && Directory.GetFiles(stage).Length==0);
+        var digest=UpdatePackage.Hash(payload);
+        UpdatePackage.Extract(payload,digest,UpdatePackage.Current,stage);
+        Yes("extract only allowlisted runtime files",Directory.GetFiles(stage).Length==3 && !File.Exists(Path.Combine(dir,"unwanted.txt")));
+        bool rolledBack=false;
+        try{UpdatePackage.ReplaceFiles(stage,run,delegate{throw new IOException("simulated launch failure");});}
+        catch(IOException){rolledBack=true;}
+        Yes("rollback on restart failure",rolledBack && files.All(f=>File.ReadAllText(Path.Combine(run,f))=="old"));
+        UpdatePackage.Extract(payload,digest,UpdatePackage.Current,stage);
+        bool restarted=false;
+        UpdatePackage.ReplaceFiles(stage,run,delegate{restarted=true;});
+        Yes("install three binaries without changing user data",restarted && File.ReadAllText(Path.Combine(run,"desk.json"))=="preserve me" &&
+            files.All(f=>File.ReadAllBytes(Path.Combine(run,f)).SequenceEqual(File.ReadAllBytes(Path.Combine(Application.StartupPath,f)))));
+    }
     static void CalendarChecks(Tile owner){
         var zone=new Zone{PreferredOrder=new[]{"B","C"}};
         Yes("optional display order preserves unmatched items",zone.OrderPaths(
@@ -226,6 +311,7 @@ internal static class Check {
         string dir=Path.Combine(Path.GetTempPath(),"ShigeTest-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try{
+            VisibilityChecks();SettingsChecks();PackageChecks(dir);
             Point step;uint flags;
             var native=ShellFiles.Read(out step,out flags);
             Yes("native desktop read "+native.Count+" grid "+step,step.X>0&&step.Y>0);

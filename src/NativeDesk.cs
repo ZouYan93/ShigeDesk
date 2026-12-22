@@ -29,7 +29,7 @@ internal static class ShellFiles {
         return all;
     }
 }
-internal sealed class NativeDesk {
+internal sealed partial class NativeDesk {
     const string marker="Shige.ClipOwner";
     [DllImport("user32.dll")]static extern bool GetClientRect(IntPtr h,out Bounds r);
     [DllImport("user32.dll")]static extern int GetWindowRgn(IntPtr h,IntPtr r);
@@ -83,9 +83,9 @@ internal sealed class NativeDesk {
         if(!app.Save()){from.Z.Files=old;Schedule();return false;}
         from.Invalidate();later.Stop();Refresh();return true;
     }
-    internal void Schedule(){if(Active&&!later.Enabled)later.Start();}
+    internal void Schedule(){if(Active && blankList==IntPtr.Zero && !later.Enabled)later.Start();}
     internal void Refresh(){
-        if(!Active||app.Exiting)return;
+        if(!Active || app.Exiting || blankList!=IntPtr.Zero)return;
         if(!Apply(list)){
             Unclip();
             foreach(var t in app.Tiles)if(t.Loose){t.RefreshLoose();t.Invalidate();}
@@ -93,6 +93,7 @@ internal sealed class NativeDesk {
         app.NoteStatus();
     }
     internal void Unclip(){
+        RestoreIcons();
         later.Stop();
         if(list!=IntPtr.Zero&&GetProp(list,marker)==id){
             SetWindowRgn(list,IntPtr.Zero,true);RemoveProp(list,marker);

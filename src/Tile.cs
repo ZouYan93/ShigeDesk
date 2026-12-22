@@ -333,6 +333,7 @@ namespace Shige
             if(MonthAction(key))return;
             switch (key)
             {
+            case "update":App.InstallUpdate();return;
             case "home-task":
                 App.Journal.NewEntry(true, Entry.Today());
                 return;
@@ -1202,6 +1203,12 @@ namespace Shige
             int num2 = num - 49;
             int num3 = Ui.D(TextRenderer.MeasureText(g, Z.Title, Ui.F(15, true), Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width);
             Ui.T(g, Z.Title, 46, 0, num2, 48, Journal && num2<num3?13:15, Ui.white, true);
+            if(Home && App.HasUpdate && num2>num3+55){
+                int x=num-57;
+                Ui.Fill(g,PopupStyle.Mint,x,12,52,24,9);
+                Ui.T(g,"新版",x,12,52,24,12,PopupStyle.PenInk,true,1);
+                Add("update",x,12,52,24,"下载并安装新版拾格");
+            }
             if (num2 > num3 + 52 && !Home)
             {
                 string text = (Journal ? App.Model.Entries.Count.ToString() : (Mapping ? (listing.Paths.Count + (listing.Truncated ? "+" : "")) : Z.Files.Count.ToString()));
@@ -1809,6 +1816,10 @@ namespace Shige
             if (e.Button == MouseButtons.Left)
             {
                 string text = KeyAt(Logical(e.Location));
+                if(text=="" && !Journal && Logical(e.Location).Y>=YBody && !Z.Fold){
+                    drawingBox=false;Capture=false;keep=null;pressed="";
+                    App.ToggleDesktopIcons();return;
+                }
                 if(text=="search" && EditingSearch){
                     query.SelectAll();searchAnchor=-1;pressed=lastCell="";Capture=false;Invalidate();return;
                 }

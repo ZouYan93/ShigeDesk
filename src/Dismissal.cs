@@ -31,6 +31,7 @@ namespace Shige
 
         private bool listening;
         internal Action Outside;
+        internal Action<Point,IntPtr,int> DesktopPress;
         internal void WatchOutside(bool value)
         {
             if (value == listening || IsDisposed) return;
@@ -47,7 +48,11 @@ namespace Shige
             if (GetRawInputData(raw,0x10000003,out packet,ref size,24)!=48 ||
                 packet.Type!=0 || (packet.Buttons & 0x155)==0) return;
             int at=GetMessagePos();
-            RoutePress(WindowFromPoint(new Point((short)at,(short)(at>>16))));
+            var point=new Point((short)at,(short)(at>>16));
+            IntPtr target=WindowFromPoint(point);
+            if(DesktopPress!=null && (packet.Buttons & 1)!=0)
+                DesktopPress(point,target,Environment.TickCount);
+            RoutePress(target);
         }
         internal void RoutePress(IntPtr target)
         {
@@ -120,7 +125,7 @@ namespace Shige
         internal void TrackSelection()
         {
             if (!Testing && !Exiting)
-                listener.WatchOutside(NeedsOutside);
+                listener.WatchOutside(NeedsOutside || WatchDesktopPress);
         }
 
         private void ExternalPress()

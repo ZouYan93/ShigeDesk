@@ -95,6 +95,42 @@ internal static class ClickTest {
         var msg=Message.Create(c.Handle,0x100,new IntPtr((int)k),IntPtr.Zero);
         return c.PreProcessMessage(ref msg);
     }
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    static extern IntPtr CreateWindowEx(int ex,string cls,string title,int style,int x,int y,int w,int h,IntPtr parent,IntPtr menu,IntPtr instance,IntPtr param);
+    [DllImport("user32.dll")]static extern bool DestroyWindow(IntPtr h);
+    [DllImport("user32.dll")]static extern IntPtr GetWindow(IntPtr h,int command);
+    [DllImport("user32.dll")]static extern int GetWindowRgn(IntPtr h,IntPtr r);
+    [DllImport("gdi32.dll")]static extern bool PtInRegion(IntPtr region,int x,int y);
+    [DllImport("gdi32.dll")]static extern IntPtr CreateRectRgn(int x,int y,int r,int b);
+    [DllImport("gdi32.dll")]static extern bool DeleteObject(IntPtr obj);
+    static void ShellWindowTests(){
+        using(var app=new DeskApp(true,System.IO.Path.GetTempPath(),new Size(1440,900),new Workspace()))
+        using(var host=new Form()){
+            host.ShowInTaskbar=false;host.ClientSize=new Size(600,500);ShowHidden(host);
+            var tile=app.Build(app.Model.Add("分区","pins",0));
+            tile.StartPosition=FormStartPosition.Manual;tile.Location=host.Location;tile.Show();
+            var rect=new Rectangle(host.PointToScreen(Point.Empty),new Size(280,200));
+            Test("attach panel to test desktop host",Shell.Attach(tile.Handle,host.Handle,rect));
+            tile.host=host.Handle;
+            var icons=CreateWindowEx(0,"SysListView32","",0x50000000,0,0,580,480,host.Handle,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+            var region=CreateRectRgn(0,0,1,1);
+            try{
+                Test("native test list created",icons!=IntPtr.Zero && Shell.ListOn(host.Handle)==icons);
+                Shell.Move(icons,host.Handle,rect,true);
+                Test("simulate icon list raised above panel",GetWindow(tile.Handle,3)==icons);
+                Test("show desktop repairs sibling order",Shell.RestoreLayer(tile.Handle,host.Handle,rect) &&
+                    GetWindow(tile.Handle,3)==IntPtr.Zero && Shell.HasParent(tile.Handle,host.Handle));
+                Test("unchanged desktop needs no further repair",!Shell.RestoreLayer(tile.Handle,host.Handle,rect));
+                Test("hide only test icon cells",app.Native.CoverCells(icons,new[]{new Rectangle(0,0,80,80)}) &&
+                    GetWindowRgn(icons,region)>0 && !PtInRegion(region,10,10) && PtInRegion(region,155,10));
+                app.Native.RestoreIcons();
+                Test("restore native list region",GetWindowRgn(icons,region)==0);
+            }finally{
+                app.Native.RestoreIcons();DeleteObject(region);DestroyWindow(icons);
+                tile.Hide();Shell.Attach(tile.Handle,IntPtr.Zero,rect);tile.host=IntPtr.Zero;
+            }
+        }
+    }
     static void SearchTests(){
         using(var app=new DeskApp(true,System.IO.Path.GetTempPath(),new Size(1440,900),new Workspace())){
             var zone=app.Model.Add("日记与待办","journal",0);
@@ -186,6 +222,7 @@ internal static class ClickTest {
     static void RunTests(){
         ButtonTests();
         SearchTests();
+        ShellWindowTests();
         using(var bridge=new Bridge()) Test("temporary outside-click registration",bridge.ConfirmMouse());
         var e=new Entry{Task=true,Body="saved"};
         using(var edit=new Editor("随手记",e.Body,e)){

@@ -14,6 +14,8 @@ namespace Shige
 
         internal static readonly int Stop = Shell.RegisterWindowMessage("ShigeDesk.Stop.5526a7e5");
 
+        internal static readonly int Settings = Shell.RegisterWindowMessage("ShigeDesk.Settings.5526a7e5");
+
         private static readonly int Explorer = Shell.RegisterWindowMessage("TaskbarCreated");
 
         internal Bridge()
@@ -30,6 +32,7 @@ namespace Shige
             if (Signal != null)
             {
                 int action = ((m.Msg == 786) ? m.WParam.ToInt32() : ((m.Msg == Restore) ? 2 : ((m.Msg == Explorer) ? 3 : ((m.Msg == 126) ? 4 : ((m.Msg == Stop) ? 5 : 0)))));
+                if(m.Msg==Settings)action=6;
                 if (action != 0)
                 {
                     BeginInvoke((Action)delegate
